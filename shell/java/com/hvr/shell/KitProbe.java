@@ -25,7 +25,11 @@ import java.util.HashMap;
  *       Omnivision 制造，含 VideoControl(class 14/1) 接口 → UVC 相机；</li>
  *   <li>眼镜 HID 复合设备 0x107E 暴露 3 个串口通道 + 2 个 HID 接口，
  *       内核已绑定 ttyUSB0-2（SELinux 类型 comraw_device，App 打不开）；</li>
- *   <li>Camera2 里没有模组相机 → 原厂走私有 HAL。</li>
+ *   <li><b>订正</b>：早期认为「Camera2 里没有模组相机」，那是只按 YUV_420_888 /
+ *       640×480 找的结果。Monado_CV10 实测证明 Camera2 里确实有一路
+ *       {@code LENS_FACING_EXTERNAL} 的 Y8 / 1280×481 外置相机（见
+ *       {@link KitCameraProbe}），只是格式/尺寸不同。这里保留 USB 层探测，
+ *       相机侧改用精确识别。</li>
  * </ul>
  *
  * <p>本探测回答三个问题：</p>

@@ -34,6 +34,7 @@ public final class PoseHub {
                     Context app = context.getApplicationContext();
                     source = new AutoPoseSource(
                             new Pose6DofSensorSource(app),
+                            new Kit6DofSource(app),
                             new WalleHidPoseSource(),
                             new PhoneSensorPoseSource(app));
                 }

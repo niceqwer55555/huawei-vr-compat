@@ -161,6 +161,9 @@ public final class HvrMirrorGlView extends GLSurfaceView
                     .asFloatBuffer();
             quad.put(data).position(0);
 
+            // Monado 保帧：外屏锁 90Hz + EGL 关 vsync 等待/前缓冲自动刷新。
+            HvrLowLatencyMirror.tuneSurface(inputSurface, getDisplay());
+
             ready = true;
             Log.i(TAG, "GL ready, input " + contentWidth + "x" + contentHeight);
             post(new Runnable() {

@@ -63,6 +63,8 @@ public final class MirrorService extends Service {
     private WindowManager windowManager;
     private View overlay;
     private Presentation presentation;
+    /** 主屏 1px pulse，保住 MediaProjection 源帧率（Monado 保帧③）。 */
+    private View primaryPulse;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -228,6 +230,18 @@ public final class MirrorService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.FILL;
+        // Monado 保帧③：外屏窗口优先选最高刷 mode / 90Hz，避免落回 60Hz。
+        // 只在副屏上设，主屏窗口不动。
+        int bestMode = LowLatencyMirror.bestModeId(display);
+        if (bestMode != 0) {
+            params.preferredDisplayModeId = bestMode;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            params.preferredRefreshRate = LowLatencyMirror.TARGET_HZ;
+        }
+
+        // Monado 保帧③：主屏放 1px pulse，防止系统把源屏降到 60Hz。
+        primaryPulse = LowLatencyMirror.startPrimaryPulse(this);
 
         try {
             windowManager = (WindowManager) displayContext.getSystemService(WINDOW_SERVICE);
@@ -245,6 +259,18 @@ public final class MirrorService extends Service {
     private void showPresentation(Context displayContext, Display display, View content) {
         try {
             Presentation window = new Presentation(displayContext, display);
+            android.view.Window w = window.getWindow();
+            if (w != null) {
+                int bestMode = LowLatencyMirror.bestModeId(display);
+                if (bestMode != 0) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.preferredDisplayModeId = bestMode;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        lp.preferredRefreshRate = LowLatencyMirror.TARGET_HZ;
+                    }
+                    w.setAttributes(lp);
+                }
+            }
             window.setContentView(content);
             window.setOnDismissListener(dialog -> {
                 presentation = null;
@@ -332,6 +358,9 @@ public final class MirrorService extends Service {
             }
         }
         projection = null;
+
+        LowLatencyMirror.stopPrimaryPulse(this, primaryPulse);
+        primaryPulse = null;
 
         stopForeground(true);
         super.onDestroy();

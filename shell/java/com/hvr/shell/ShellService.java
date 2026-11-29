@@ -18,6 +18,9 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Display;
 
+import com.hvr.shell.pose.Kit6DofSource;
+import com.hvr.shell.pose.PoseHub;
+
 /**
  * 常驻服务：盯着眼镜，在位就把 VR 主界面拉起来。
  *
@@ -85,6 +88,14 @@ public final class ShellService extends Service implements DisplayManager.Displa
         public void onReceive(Context context, Intent intent) {
             String action = intent == null ? null : intent.getAction();
             ShellState.event("USB 事件 " + action);
+            // 6DoF Kit USB 授权回执：权限到位后重新选一次姿态源，
+            // 让 Kit6DofSource 从「待授权」切到「在线」。
+            if (Kit6DofSource.ACTION_USB_PERMISSION.equals(action)) {
+                boolean granted = intent != null && intent.getBooleanExtra(
+                        android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                ShellState.event("6DoF Kit USB 权限：" + (granted ? "已授权" : "被拒绝"));
+            }
+            PoseHub.get(ShellService.this).refresh();
             evaluate("usb");
         }
     };
@@ -375,6 +386,7 @@ public final class ShellService extends Service implements DisplayManager.Displa
             IntentFilter filter = new IntentFilter();
             filter.addAction("android.hardware.usb.action.USB_DEVICE_ATTACHED");
             filter.addAction("android.hardware.usb.action.USB_DEVICE_DETACHED");
+            filter.addAction(Kit6DofSource.ACTION_USB_PERMISSION);
             registerReceiver(usbReceiver, filter);
         } catch (Throwable error) {
             ShellState.event("注册 USB 监听失败", error);

@@ -32,6 +32,7 @@ import android.widget.TextView;
 
 import com.hvr.shell.cast.DisplayFinder;
 import com.hvr.shell.pose.AutoPoseSource;
+import com.hvr.shell.pose.Kit6DofSource;
 import com.hvr.shell.pose.PoseHub;
 import com.hvr.shell.pose.PhoneSensorPoseSource;
 import com.hvr.shell.pose.Pose6DofSensorSource;
@@ -606,6 +607,21 @@ public final class ShellActivity extends Activity {
                     public void onClick(DialogInterface dialog, int which) {
                         Log.i("HvrProbe", report);
                         ShellState.event("诊断结果已写入日志");
+                    }
+                })
+                .setNegativeButton("授权6DoF Kit", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (!Kit6DofSource.present(ShellActivity.this)) {
+                            ShellState.event("未检测到 6DoF Kit（12D1:3A09），先插上模组");
+                            return;
+                        }
+                        if (Kit6DofSource.hasPermission(ShellActivity.this)) {
+                            ShellState.event("6DoF Kit 已授权，可直接绑定姿态源");
+                        } else {
+                            new Kit6DofSource(ShellActivity.this).requestPermission();
+                            ShellState.event("已弹出 6DoF Kit USB 授权请求");
+                        }
                     }
                 })
                 .show();

@@ -170,6 +170,10 @@ public final class MirrorGlView extends GLSurfaceView implements SurfaceTexture.
                     .asFloatBuffer();
             quad.put(data).position(0);
 
+            // Monado 保帧三板斧之①②：外屏锁 90Hz + EGL 关 vsync 等待/前缓冲自动刷新。
+            // 必须在 GL 线程、surface 就绪后调用；失败自动降级，不影响投屏。
+            LowLatencyMirror.tuneSurface(inputSurface, getDisplay());
+
             ready = true;
             Log.i(TAG, "GL ready, input " + contentWidth + "x" + contentHeight);
             post(() -> notifyInputSurface(inputSurface, contentWidth, contentHeight));

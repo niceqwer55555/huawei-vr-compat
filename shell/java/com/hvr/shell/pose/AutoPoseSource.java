@@ -9,6 +9,8 @@ import android.util.Log;
  * <ol>
  *   <li>{@link Pose6DofSensorSource}：设备真的暴露了 {@code TYPE_POSE_6DOF}，
  *       这是唯一不依赖第三方 SDK 的真 6DOF 公开 API；</li>
+ *   <li>{@link Kit6DofSource}：6DoF Kit（12D1:3A09）HID interface 2 的头部 IMU
+ *       （3DOF，来自 Monado_CV10 协议）——这才是 Kit 在位时的正确姿态源；</li>
  *   <li>{@link WalleHidPoseSource}：能读 {@code /dev/hwvr1} 时用眼镜 IMU（3DOF）；</li>
  *   <li>{@link PhoneSensorPoseSource}：手机 IMU（3DOF）。</li>
  * </ol>
@@ -21,6 +23,7 @@ public final class AutoPoseSource implements SixDofProvider {
     private static final String TAG = "AutoPoseSource";
 
     private final Pose6DofSensorSource sixDof;
+    private final Kit6DofSource kit;
     private final WalleHidPoseSource hid;
     private final PhoneSensorPoseSource phone;
 
@@ -30,7 +33,15 @@ public final class AutoPoseSource implements SixDofProvider {
     public AutoPoseSource(Pose6DofSensorSource sixDof,
                           WalleHidPoseSource hid,
                           PhoneSensorPoseSource phone) {
+        this(sixDof, null, hid, phone);
+    }
+
+    public AutoPoseSource(Pose6DofSensorSource sixDof,
+                          Kit6DofSource kit,
+                          WalleHidPoseSource hid,
+                          PhoneSensorPoseSource phone) {
         this.sixDof = sixDof;
+        this.kit = kit;
         this.hid = hid;
         this.phone = phone;
         delegate = choose();
@@ -130,6 +141,11 @@ public final class AutoPoseSource implements SixDofProvider {
     private PoseSource choose() {
         if (sixDof != null && sixDof.isAvailable()) {
             return sixDof;
+        }
+        // 6DoF Kit 优先于 /dev/hwvr1：Kit 的 IMU 与相机数据同源、时间戳对齐，
+        // 是后续上双目 VIO 的正确入口。
+        if (kit != null && kit.isAvailable()) {
+            return kit;
         }
         if (hid != null && hid.isAvailable()) {
             return hid;

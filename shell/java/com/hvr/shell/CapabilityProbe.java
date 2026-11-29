@@ -16,6 +16,8 @@ import android.util.Log;
 import android.util.Size;
 import android.view.Display;
 
+import com.hvr.shell.pose.Kit6DofSource;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +53,7 @@ final class CapabilityProbe {
                 .append("  API ").append(Build.VERSION.SDK_INT).append('\n');
 
         probeCameras(context, out);
+        probeKit(context, out);
         probeSensors(context, out);
         probeUsb(context, out);
         probeDisplay(context, out);
@@ -147,6 +150,35 @@ final class CapabilityProbe {
             out.append('\n');
         } catch (Throwable error) {
             out.append("      查询失败：").append(error).append('\n');
+        }
+    }
+
+    /**
+     * 6DoF Gaming Kit 精确识别（来自 Monado_CV10 的真实实现）。
+     *
+     * <p>这里专门按 Y8 / 1280×481 外置相机 + 12D1:3A09 USB HID 来判，
+     * 补上面 {@code probeCameras} 只查 YUV_420_888 / 640×480 造成的漏判——
+     * 模组实际就是 Y8 单色相机，之前「没有模组相机」的结论是找错了格式。</p>
+     */
+    private static void probeKit(Context context, StringBuilder out) {
+        out.append("\n== 6DoF Kit（12D1:3A09）==\n");
+        out.append("  -- Camera2 外置 Y8 相机 --\n");
+        out.append(KitCameraProbe.describe(context));
+        UsbDevice kit = Kit6DofSource.find(context);
+        if (kit == null) {
+            out.append("  USB：未枚举到 3A09 模组\n");
+        } else {
+            out.append("  USB：已枚举 ").append(String.format("%04x:%04x",
+                    kit.getVendorId(), kit.getProductId())).append('\n');
+            for (int i = 0; i < kit.getInterfaceCount(); i++) {
+                UsbInterface iface = kit.getInterface(i);
+                out.append("    接口").append(i).append(" class=")
+                        .append(iface.getInterfaceClass())
+                        .append(iface.getInterfaceClass() == 3 ? " (HID)" : "")
+                        .append(" 端点x").append(iface.getEndpointCount()).append('\n');
+            }
+            out.append("  USB 权限：").append(Kit6DofSource.hasPermission(context)
+                    ? "已授权（可绑定 HID 姿态源）" : "未授权（需在设置里允许）").append('\n');
         }
     }
 
@@ -276,6 +308,9 @@ final class CapabilityProbe {
         boolean pose6 = text.contains("TYPE_POSE_6DOF：有");
         boolean uvClass = text.contains("Video Class 接口");
         boolean node = text.contains("/dev/hwvr1：存在且可读");
+        // Monado 精确特征：Y8 1280×481 外置相机 + 3A09 枚举
+        boolean kitCamera = text.contains("判定=可用 id=");
+        boolean kitUsb = text.contains("USB：已枚举 12d1:3a09");
 
         if (pose6) {
             out.append("  [可用] 系统自带 TYPE_POSE_6DOF，直接读位姿。\n");
@@ -283,13 +318,20 @@ final class CapabilityProbe {
         if (node) {
             out.append("  [可用] /dev/hwvr1 可读，能拿眼镜 IMU（3DOF 更准）。\n");
         }
-        if (externalCamera) {
+        if (kitCamera) {
+            out.append("  [可用] 找到 6DoF Kit 外置 Y8 相机（1280×481，左右各 640×480）。\n"
+                    + "        这是双目 VIO 的图像输入——项目此前漏判，因为只查了 YUV/640×480。\n");
+            if (kitUsb) {
+                out.append("  [可用] 12D1:3A09 HID interface 2 可读头部 IMU（128B 报告）。\n"
+                        + "        绑定 Kit6DofSource 可拿 3DoF；配相机帧 + SLAM 才能上 6DoF 平移。\n");
+            }
+        } else if (externalCamera) {
             out.append("  [可行] 标准 Camera2 能看到外接相机 → 双路图像可取。\n"
                     + "        配 vrglass.xml 的内参/畸变/时间延迟，可自建 VIO。\n");
         } else if (uvClass) {
             out.append("  [受限] 眼镜相机是 UVC，但 Android USB Host 不支持等时传输，\n"
                     + "        取不到视频流（非 root 无解）。\n");
-        } else if (!pose6 && !node && !externalCamera) {
+        } else if (!pose6 && !node && !kitCamera && !kitUsb) {
             out.append("  [不可行] 三条件全不满足：无 6DOF 传感器、无 IMU 节点、\n"
                     + "        相机未暴露在标准 API。原厂 SLAM 无法在非 root 下复现。\n");
         }
