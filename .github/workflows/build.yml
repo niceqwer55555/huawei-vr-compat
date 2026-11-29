@@ -3,6 +3,7 @@ name: Build HVR Compat
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -19,55 +20,75 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK (platform 30 + build-tools)
-        uses: android-actions/setup-android@v3
-      - name: Install SDK components (含 NDK 用于 SLAM JNI 桥)
+      # 不用 android-actions/setup-android@v3：它内部执行 `sdkmanager tools`，
+      # 而 legacy "tools" 包已从 Google 仓库移除，会导致 action 直接失败。
+      # ubuntu-latest 已预装 Android SDK + cmdline-tools，直接用它装所需组件。
+      - name: Locate Android SDK & install components
+        shell: bash
         run: |
-          sdkmanager "platforms;android-30" "build-tools;34.0.0" "ndk;26.3.11579264"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
+          [ -n "$SDKMGR" ] || SDKMGR="$(command -v sdkmanager || true)"
+          [ -n "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; exit 1; }
+          echo "sdkmanager=$SDKMGR"
+          # 接受许可（runner 通常已接受，此步幂等）
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          # 只安装真正需要的组件，绕开已废弃的 'tools' 包
+          "$SDKMGR" "platforms;android-30" "build-tools;34.0.0" "ndk;26.3.11579264"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-30/android.jar" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
+          echo "D8_JAR=$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
-      - name: Locate tool paths
+      - name: Verify toolchain
+        shell: bash
         run: |
-          ANDROID_JAR="$ANDROID_HOME/platforms/android-30/android.jar"
-          # build-tools 34 里 aapt2/zipalign/apksigner/d8 都是可执行文件
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          test -f "$ANDROID_JAR" || { echo "missing android.jar"; exit 1; }
+          echo "ANDROID_JAR=$ANDROID_JAR"
+          echo "BUILD_TOOLS=$BUILD_TOOLS"
+          echo "D8_JAR=$D8_JAR"
+          echo "NDK=$NDK"
+          echo "JAVA_HOME=$JAVA_HOME"
+          test -f "$ANDROID_JAR" || { echo "::error::缺少 android.jar"; exit 1; }
           for t in aapt2 zipalign apksigner d8; do
-            test -x "$BUILD_TOOLS/$t" || { echo "missing $t"; exit 1; }
+            test -x "$BUILD_TOOLS/$t" || { echo "::error::缺少 $t"; exit 1; }
           done
-          echo "ANDROID_JAR=$ANDROID_JAR" >> $GITHUB_ENV
-          echo "BUILD_TOOLS=$BUILD_TOOLS" >> $GITHUB_ENV
-          echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
+          test -f "$D8_JAR" || { echo "::error::缺少 d8.jar"; exit 1; }
+          test -d "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" || { echo "::error::缺少 NDK"; exit 1; }
 
-      - name: Build SLAM JNI bridge (NDK, arm64-v8a)
+      - name: Fetch Monado CV10 OpenXR runtime + Broker (best-effort)
+        shell: bash
         run: |
-          chmod +x build/build-slam-bridge.sh
-          NDK="$NDK" ANDROID_API=26 sh build/build-slam-bridge.sh
+          chmod +x release/fetch-openxr-runtime.sh
+          if sh release/fetch-openxr-runtime.sh; then
+            echo "OpenXR runtime 素材就绪"
+          else
+            echo "::warning::OpenXR runtime 下载/校验失败，发布包将不含 runtime（不影响核心编译）"
+            rm -f release/assets/Monado-CV10-*.apk release/assets/Khronos-OpenXR-*.apk
+          fi
 
-      - name: Build shell app APK (javac + d8 + native libs + sign)
+      # 单一入口：与本地沙箱完全一致的编译 + 组装 + 签名 + 打包
+      - name: Build full release package
+        shell: bash
         run: |
-          chmod +x build/build-app.sh
-          REVISION="${GITHUB_REF_NAME}-${GITHUB_SHA::7}" \
-            sh build/build-app.sh
-
-      - name: Build compat dex (switch-chip layer)
-        run: |
-          chmod +x tools/build-compat-dex.sh
-          ANDROID_JAR="$ANDROID_JAR" D8_JAR="$BUILD_TOOLS/lib/d8.jar" \
-            sh tools/build-compat-dex.sh
+          VERSION="${GITHUB_REF_NAME}-${GITHUB_SHA::7}"
+          echo "VERSION=$VERSION"
+          ANDROID_JAR="$ANDROID_JAR" BUILD_TOOLS="$BUILD_TOOLS" D8_JAR="$D8_JAR" \
+          NDK="$NDK" JAVA_HOME="$JAVA_HOME" VERSION="$VERSION" \
+            sh release/build-release.sh
 
       - name: Collect artifacts
+        shell: bash
         run: |
           mkdir -p dist
-          cp -v build/out/*.apk dist/ 2>/dev/null || true
-          cp -v build/compat-dex/*.dex dist/ 2>/dev/null || true
+          cp -v release/dist/*.apk release/dist/*.dex release/dist/*.tar.gz release/dist/*.zip dist/ 2>/dev/null || true
           ls -lh dist/
-          test -n "$(ls -A dist/)" || { echo "no artifacts produced"; exit 1; }
+          test -n "$(ls -A dist/)" || { echo "::error::没有产出任何产物"; exit 1; }
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hvr-compat-${{ github.sha }}
+          name: hvr-vr-sm8150-${{ github.sha }}
           path: dist/*
           if-no-files-found: error
