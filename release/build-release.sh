@@ -2,10 +2,15 @@
 # =============================================================================
 # build-release.sh —— 一键编译并打包「HVR VR 框架 SM8150 版」完整发布包
 #
-# 产物：release/dist/hvr-vr-sm8150-<VERSION>.tar.gz（+ .zip）
-# 包内含：独立 VR 应用 APK（内置 SLAM）、华为 VR 服务 12、换芯 dex、
-#        【Monado CV10 OpenXR runtime + Khronos Broker（让 OpenXR 识别 controller）】
-#        KSU/Magisk/LSPosed 模块、全部诊断工具、native 库、技术文档与指导手册。
+# 产物：release/dist/cv10-monado-<VERSION>.tar.gz（+ .zip）
+#
+# VR 方案已切换为 Monado CV10 OpenXR runtime：原 com.hvr.shell 自定义 app
+# 是失败的实验品，其源码与构建脚本已删除。现在唯一 VR 入口是 Monado CV10
+# （源码编译版）+ Khronos Broker，由 OpenXR 应用提供桌面/手柄/6DoF 能力。
+#
+# 包内含：【Monado CV10 OpenXR runtime + Khronos Broker（主 VR 入口）】、
+#        华为 VR 服务 12、换芯 dex、KSU/Magisk/LSPosed 模块、诊断工具、
+#        native 库（6DoF Kit 资产）、技术文档与指导手册。
 #
 # 用法：
 #   sh release/build-release.sh                    # 默认 VERSION=v1.0.0-sm8150
@@ -21,7 +26,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REL="$ROOT/release"
 VERSION="${VERSION:-v1.0.0-sm8150}"
-PKGDIR="hvr-vr-sm8150-${VERSION}"
+PKGDIR="cv10-monado-${VERSION}"
 OUT="$REL/dist"
 STAGE="$OUT/$PKGDIR"
 SKIP_BUILD="${SKIP_BUILD:-0}"
@@ -99,20 +104,7 @@ export ANDROID_JAR BUILD_TOOLS D8_JAR JAVA_HOME NDK
 if [ "$SKIP_BUILD" = "1" ]; then
     step "SKIP_BUILD=1，跳过编译，沿用现有产物"
 else
-    if [ -n "$NDK" ] && [ -d "$NDK" ]; then
-        step "1/3 编译 CV10 SLAM JNI 桥"
-        chmod +x "$ROOT/build/build-slam-bridge.sh"
-        NDK="$NDK" ANDROID_API=26 sh "$ROOT/build/build-slam-bridge.sh"
-    else
-        echo "  NDK 未设置，跳过桥编译（沿用已有 libcv10-kit-slam.so）"
-    fi
-
-    step "2/3 编译独立 VR 应用 APK（含内置 SLAM so）"
-    chmod +x "$ROOT/build/build-app.sh"
-    REVISION="$VERSION" OUT_APK="$OUT/com.hvr.shell-$VERSION.apk" \
-        sh "$ROOT/build/build-app.sh"
-
-    step "3/3 编译换芯 dex（SBS 面板修复）"
+    step "编译换芯 dex（SBS 面板修复）—— shell 已删除，这是唯一需要本地编译的组件"
     chmod +x "$ROOT/tools/build-compat-dex.sh"
     ANDROID_JAR="$ANDROID_JAR" D8_JAR="$D8_JAR" \
         OUT="$OUT/compat-sbs-panel-fix-$VERSION.dex" \
@@ -128,8 +120,6 @@ mkdir -p "$STAGE/apk" "$STAGE/modules" "$STAGE/tools" \
          "$STAGE/native/arm64-v8a" "$STAGE/docs" "$STAGE/原包说明" \
          "$STAGE/openxr-runtime"
 
-# APK
-cp -f "$OUT/com.hvr.shell-$VERSION.apk" "$STAGE/apk/com.hvr.shell.apk"
 # 华为 VR 服务 12：优先发布素材，其次上一级 vrservice12，最后原包回退
 if [ -f "$REL/assets/华为VR服务-12.0.0.302.apk" ]; then
     cp -f "$REL/assets/华为VR服务-12.0.0.302.apk" "$STAGE/apk/华为VR服务-12.0.0.302.apk"
@@ -140,28 +130,47 @@ else
 fi
 cp -f "$OUT/compat-sbs-panel-fix-$VERSION.dex" "$STAGE/apk/compat-sbs-panel-fix.dex"
 
-# Monado CV10 OpenXR runtime + Broker（让 OpenXR 应用能枚举 controller）
-# 素材由 release/fetch-openxr-runtime.sh 从上游 v0.1.4-rc.8 下载并校验后放入 assets
-if [ -f "$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk" ] \
-   && [ -f "$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" ]; then
-    cp -f "$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk" "$STAGE/openxr-runtime/"
-    cp -f "$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" "$STAGE/openxr-runtime/"
-    # 只保留与本包相关的两个校验行，附来源说明
+# ===== 主 VR 入口：Monado CV10 OpenXR runtime + Khronos Broker =====
+# 优先用本仓库源码编译版（rc.9，正式包名 org.cv10.monado.out_of_process）；
+# 没有则用 fetch-openxr-runtime.sh 下载的上游 rc.8 preview 版回退。
+BUILT_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-src-built-arm64-v8a.apk"
+PREBUILT_RT="$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk"
+BROKER="$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
+
+if [ -f "$BUILT_RT" ]; then
+    cp -f "$BUILT_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
+    cp -f "$ROOT/monado-cv10-srcbuild/SHA256SUMS" "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS" 2>/dev/null || true
+    echo "  主 VR 入口 = 源码编译版 Monado CV10 (rc.9)"
+elif [ -f "$PREBUILT_RT" ]; then
+    cp -f "$PREBUILT_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
+    echo "  主 VR 入口 = 上游 rc.8 preview 版 Monado CV10"
+fi
+
+if [ -f "$BROKER" ]; then
+    cp -f "$BROKER" "$STAGE/openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
+fi
+
+if [ -f "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk" ] \
+   && [ -f "$STAGE/openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" ]; then
     grep -E 'Broker-1.0.0.apk|arm64-v8a.apk' "$REL/assets/SHA256SUMS" \
         > "$STAGE/openxr-runtime/SHA256SUMS" 2>/dev/null || true
     cat > "$STAGE/openxr-runtime/来源.txt" <<'EOF'
-Monado CV10 OpenXR runtime v0.1.4-rc.8 (arm64-v8a)
-来源: https://github.com/RayforLoy/Monado_CV10/releases/tag/v0.1.4-rc.8
+Monado CV10 OpenXR runtime —— 本方案的唯一 VR 入口
+（原 com.hvr.shell 自定义 app 是失败实验品，已删除，由本 runtime 替代）
+
+运行时: Monado CV10 (arm64-v8a)，优先源码编译版 rc.9 / org.cv10.monado.out_of_process
+来源: https://github.com/RayforLoy/Monado_CV10
 许可证: GPL-3.0（上游 Monado，基于 ce2b721）
-包名: org.cv10.monado.out_of_process.launcher_preview
 用途: 向 OpenXR 应用暴露 HMD 与 controller（CF20 / 手机触控板 / 6DoF Kit）
 Broker: org.khronos.openxr.runtime_broker（Khronos 官方，Apache-2.0）
-校验: sha256sum -c SHA256SUMS（两个 APK 均须 OK）
-本包仅原样分发，未修改上游二进制。安装与验证见 OPENXR-验证指南.md。
+校验: sha256sum -c SHA256SUMS（若两个 APK 都有上游校验行）
+安装: 先装 Broker，再装 runtime，在 Broker 里勾选 Monado CV10。
+验证: 用 hello_xr 确认 controller 与 6DoF Kit 识别，见 OPENXR-验证指南.md。
 EOF
-    echo "  OpenXR runtime + Broker 已入包"
+    echo "  OpenXR runtime + Broker 已入包（主 VR 入口）"
 else
-    echo "  [WARN] release/assets 缺少 runtime/Broker，跳过。运行 release/fetch-openxr-runtime.sh 补齐。"
+    echo "  [FATAL] 缺 Monado runtime 或 Broker：运行 release/fetch-openxr-runtime.sh，或放入 monado-cv10-srcbuild/ 编译版"
+    exit 1
 fi
 
 # native 库（备查 / 手动导入回退路径）

@@ -6,7 +6,7 @@
     vrlauncherx 57M、vrvirtualscreen 15M、vrhandle 8.6M、vrservice 5.1M）。
   - GitHub 仓库单文件有 100MB 硬限制；发布包保持轻量，原包走仓库/Release。
 
-路线 A（独立应用 com.hvr.shell）不需要任何原包——装一个 APK 即可。
+路线 A（Monado CV10 OpenXR runtime）不需要任何原包——装 runtime + Broker 即可。
 
 路线 B（原生桌面 + 换芯）才需要原包，获取方式：
   1. 本仓库「原包/」目录已含 6 个原包（git clone 即可拿到，未用 LFS）：

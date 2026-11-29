@@ -3,6 +3,8 @@
 本仓库只做一件事：**把六个华为 VR 原包依赖的华为/EMUI 系统层，换成通用安卓实现**。
 原版 Java 与 Unity 逻辑保持原样，不改界面、不写替代首页、不伪造登录；联网与账号链按批准范围去掉。
 
+> **当前 VR 方案（2026-11-29 更新）**：VR 入口已切换为 **Monado CV10 OpenXR runtime**（源码编译版，见 `monado-cv10-srcbuild/`）+ Khronos Broker。原 `com.hvr.shell` 自定义 app 是失败的实验品，其源码（`shell/`）与构建脚本（`build/build-app.*`、`build/build-slam-bridge.sh`）**已删除**。换芯 dex 与 KSU/LSPosed 模块仍保留作为可选增强。安装与验证见 `release/README.md`、`release/INSTALL.md`、`release/OPENXR-验证指南.md`。
+
 ---
 
 ## 先说清楚：这个仓库是什么、东西都在哪

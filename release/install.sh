@@ -1,30 +1,28 @@
 #!/bin/sh
 # =============================================================================
-# 一键安装 —— HVR VR 框架 SM8150 版（一加 7T / SM8150 / Android 11）
+# 一键安装 —— CV10 Monado OpenXR 方案（一加 7T / SM8150 / Android 11）
 #
-# 面向用户的安装入口：把独立 VR 应用装进手机并按需授权。默认路线不需要 root，
-# 装完即可用。KSU/Magisk/LSPosed 模块为可选增强（见 INSTALL.md）。
+# 唯一 VR 入口是 Monado CV10 OpenXR runtime + Khronos Broker。
+# 原 com.hvr.shell 自定义 app 是失败实验品，源码与构建已删除，不再安装。
 #
 # 用法（在电脑上、本机装有 adb 的终端里执行）：
-#   sh 一键安装.sh                      # 安装核心 APK + 基础授权
+#   sh 一键安装.sh                      # 安装 Broker + Monado runtime（核心）
 #   sh 一键安装.sh <设备序列号>          # 多设备时指定，如 192.168.1.5:5555
-#   sh 一键安装.sh <serial> --with-service # 额外安装华为 VR 服务 12（增强）
-#   sh 一键安装.sh <serial> --with-openxr # 核心 + Monado OpenXR runtime + Broker
-#   sh 一键安装.sh <serial> --all        # 全部：核心 + 服务 + OpenXR runtime + 工具
-#   sh 一键安装.sh <serial> --uninstall  # 卸载核心应用（回退）
+#   sh 一键安装.sh <serial> --with-service # 额外安装华为 VR 服务 12（可选增强）
+#   sh 一键安装.sh <serial> --all        # 全部：核心 + 服务 + 诊断工具
+#   sh 一键安装.sh <serial> --uninstall  # 卸载 runtime/Broker（回退）
 # =============================================================================
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SERIAL=""
 MODE="core"
-WANT_OPENXR=0
 for a in "$@"; do
     case "$a" in
         --with-service) MODE="service" ;;
-        --with-openxr)  WANT_OPENXR=1 ;;
-        --all)          MODE="all"; WANT_OPENXR=1 ;;
+        --all)          MODE="all" ;;
         --uninstall)    MODE="uninstall" ;;
-        -h|--help)      sed -n '2,18p' "$0"; exit 0 ;;
+        --with-openxr)  : ;;  # 兼容旧参数：Monado 现在就是核心，无需额外开关
+        -h|--help)      sed -n '2,16p' "$0"; exit 0 ;;
         *) [ -z "$SERIAL" ] && SERIAL="$a" ;;
     esac
 done
@@ -51,59 +49,44 @@ $ADB devices | sed -n '2,$p' | grep -q 'device' \
 $ADB get-state >/dev/null 2>&1 || { echo "[FATAL] 设备不可用" >&2; exit 1; }
 echo "设备: $($ADB getprop ro.product.model 2>/dev/null) / Android $($ADB getprop ro.build.version.release 2>/dev/null)"
 
-APK="$HERE/apk/com.hvr.shell.apk"
 SVC="$HERE/apk/华为VR服务-12.0.0.302.apk"
 [ -f "$SVC" ] || SVC="$HERE/apk/华为VR服务.apk"
 
 if [ "$MODE" = "uninstall" ]; then
-    step "卸载核心应用"
-    $ADB uninstall com.hvr.shell || true
-    $ADB uninstall com.huawei.hvrsdkserverapp || true
+    step "卸载 Monado runtime / Broker（com.hvr.shell 早已移除）"
+    $ADB uninstall org.cv10.monado.out_of_process 2>/dev/null || true
     $ADB uninstall org.cv10.monado.out_of_process.launcher_preview 2>/dev/null || true
-    echo "已卸载。Broker 与模块可在系统设置 / Magisk-KSU 里单独禁用。"
+    $ADB uninstall org.khronos.openxr.runtime_broker 2>/dev/null || true
+    echo "已卸载。KSU/Magisk 模块可在 Magisk-KSU 里单独禁用。"
     exit 0
 fi
 
-step "安装核心 VR 应用 (com.hvr.shell)"
-[ -f "$APK" ] || { echo "[FATAL] 缺少 $APK" >&2; exit 1; }
-$ADB install -r -g "$APK"
+step "安装 Khronos OpenXR Runtime Broker"
+BR="$HERE/openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
+[ -f "$BR" ] && { $ADB install -r -g "$BR" || echo "  Broker 安装失败（可手动装）"; } \
+    || echo "  [WARN] 包内未附 Broker，跳过"
 
-step "基础授权"
-# 悬浮窗（后台启动 VR 界面）、通知、安装未知来源
-$ADB shell pm grant com.hvr.shell android.permission.SYSTEM_ALERT_WINDOW 2>/dev/null || true
-$ADB shell appops set com.hvr.shell SYSTEM_ALERT_WINDOW allow 2>/dev/null || true
-$ADB shell appops set com.hvr.shell MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true
-$ADB shell appops set com.hvr.shell REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true
-$ADB shell settings put secure enabled_accessibility_services \
-    com.hvr.shell/com.hvr.shell.HvrInputService 2>/dev/null || true
-$ADB shell settings put secure accessibility_enabled 1 2>/dev/null || true
-echo "授权完成（无障碍若未生效，去 设置→无障碍 手动打开「HVR 手柄全局接管」）"
+step "安装 Monado CV10 OpenXR runtime（主 VR 入口）"
+RT="$HERE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
+[ -f "$RT" ] || { echo "[FATAL] 缺少 $RT（应是源码编译版 Monado CV10）" >&2; exit 1; }
+$ADB install -r -g "$RT" \
+    || { echo "  runtime 安装失败，尝试卸载旧签名后重装"; \
+         $ADB uninstall org.cv10.monado.out_of_process.launcher_preview 2>/dev/null || true; \
+         $ADB uninstall org.cv10.monado.out_of_process 2>/dev/null || true; \
+         $ADB install -r -g "$RT" || echo "  [FATAL] runtime 仍失败"; }
+
+step "USB / 蓝牙权限提示"
+echo "  1) 连接眼镜时允许 USB 访问；2) 首次手柄扫描按系统提示允许附近设备/蓝牙。"
+echo "  3) 打开 Khronos Broker → Installed Runtimes → 勾选 Monado CV10。"
+echo "  4) 用 hello_xr 验证 controller 与 6DoF Kit，详见 OPENXR-验证指南.md"
 
 if [ "$MODE" = "service" ] || [ "$MODE" = "all" ]; then
-    step "安装华为 VR 服务 12.0.0.302（增强）"
+    step "安装华为 VR 服务 12.0.0.302（可选增强）"
     if [ -f "$SVC" ]; then
-        $ADB install -r -g "$SVC" || echo "  服务包安装失败，可忽略（独立应用路线不依赖它）"
+        $ADB install -r -g "$SVC" || echo "  服务包安装失败，可忽略（Monado 路线不依赖它）"
     else
         echo "  包内未附服务 APK，跳过"
     fi
-fi
-
-if [ "$WANT_OPENXR" = "1" ]; then
-    step "安装 Monado CV10 OpenXR runtime + Khronos Broker"
-    RT="$HERE/openxr-runtime/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk"
-    BR="$HERE/openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
-    [ -f "$BR" ] && { $ADB install -r -g "$BR" || echo "  Broker 安装失败（可手动装）"; } \
-        || echo "  [WARN] 包内未附 Broker，跳过"
-    if [ -f "$RT" ]; then
-        $ADB install -r -g "$RT" \
-            || { echo "  runtime 安装失败，尝试卸载旧签名后重装"; \
-                 $ADB uninstall org.cv10.monado.out_of_process.launcher_preview 2>/dev/null || true; \
-                 $ADB install -r -g "$RT" || echo "  [WARN] runtime 仍失败"; }
-    else
-        echo "  [WARN] 包内未附 runtime APK，跳过"
-    fi
-    echo "  下一步：打开 Khronos Broker → Installed Runtimes → 勾选 Monado CV10 Preview"
-    echo "  然后用 hello_xr 验证 controller，详见 OPENXR-验证指南.md"
 fi
 
 if [ "$MODE" = "all" ]; then
@@ -117,14 +100,15 @@ if [ "$MODE" = "all" ]; then
     echo "工具已推送。模块（hwvr_compat.zip / vrglass-autostart.zip）请在 Magisk/KSU 里手动安装，见 INSTALL.md。"
 fi
 
-step "启动 VR 应用"
-$ADB shell am force-stop com.hvr.shell 2>/dev/null || true
-$ADB shell monkey -p com.hvr.shell -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 \
-    || $ADB shell am start -n com.hvr.shell/.ShellActivity >/dev/null 2>&1 || true
+step "启动 Monado CV10"
+# 启动器入口以源码编译版为准；preview 包名作回退。
+if $ADB shell pm resolve-activity --brief org.cv10.monado.out_of_process >/dev/null 2>&1; then
+    $ADB shell monkey -p org.cv10.monado.out_of_process -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+else
+    $ADB shell monkey -p org.cv10.monado.out_of_process.launcher_preview -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+fi
 echo
 echo "==================== 安装完成 ===================="
-echo "把 CV10 / 华为 VR Glass 通过 DP 转到 Type-C 插到手机，桌面会自动进入 VR 模式。"
-if [ "$WANT_OPENXR" = "1" ]; then
-    echo "OpenXR：打开 Khronos Broker 勾选 Monado CV10 Preview，再用 hello_xr 验证手柄（见 OPENXR-验证指南.md）。"
-fi
+echo "把 CV10 / 华为 VR Glass 通过 DP 转到 Type-C 插到手机并允许 USB 访问。"
+echo "打开 Khronos Broker 勾选 Monado CV10，再用 hello_xr 验证手柄与 6DoF Kit（见 OPENXR-验证指南.md）。"
 echo "遇到问题时：sh tools/vr-display-check.sh <serial> 生成诊断，按 INSTALL.md 排查。"

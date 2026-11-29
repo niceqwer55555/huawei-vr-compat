@@ -1,4 +1,4 @@
-name: Build HVR Compat
+name: Build CV10 Monado (OpenXR runtime)
 
 on:
   push:
@@ -60,15 +60,17 @@ jobs:
           test -f "$D8_JAR" || { echo "::error::缺少 d8.jar"; exit 1; }
           test -d "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" || { echo "::error::缺少 NDK"; exit 1; }
 
-      - name: Fetch Monado CV10 OpenXR runtime + Broker (best-effort)
+      # Monado CV10 是本方案唯一 VR 入口（com.hvr.shell 已删除）。
+      # 优先用仓库内 monado-cv10-srcbuild/ 的源码编译版；缺则从上游下载 rc.8 回退。
+      - name: Ensure Monado CV10 runtime + Broker
         shell: bash
         run: |
-          chmod +x release/fetch-openxr-runtime.sh
-          if sh release/fetch-openxr-runtime.sh; then
-            echo "OpenXR runtime 素材就绪"
+          if [ -f monado-cv10-srcbuild/Monado-CV10-src-built-arm64-v8a.apk ]; then
+            echo "使用源码编译版 Monado CV10 (rc.9)"
           else
-            echo "::warning::OpenXR runtime 下载/校验失败，发布包将不含 runtime（不影响核心编译）"
-            rm -f release/assets/Monado-CV10-*.apk release/assets/Khronos-OpenXR-*.apk
+            echo "源码编译版缺失，从上游获取 rc.8 回退"
+            chmod +x release/fetch-openxr-runtime.sh
+            sh release/fetch-openxr-runtime.sh || { echo "::error::无法获取任何 Monado runtime"; exit 1; }
           fi
 
       # 单一入口：与本地沙箱完全一致的编译 + 组装 + 签名 + 打包
@@ -86,13 +88,14 @@ jobs:
         run: |
           mkdir -p dist
           cp -v release/dist/*.apk release/dist/*.dex release/dist/*.tar.gz release/dist/*.zip dist/ 2>/dev/null || true
+          cp -v release/dist/openxr-runtime/*.apk dist/ 2>/dev/null || true
           ls -lh dist/
           test -n "$(ls -A dist/)" || { echo "::error::没有产出任何产物"; exit 1; }
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hvr-vr-sm8150-${{ github.sha }}
+          name: cv10-monado-${{ github.sha }}
           path: dist/*
           if-no-files-found: error
 

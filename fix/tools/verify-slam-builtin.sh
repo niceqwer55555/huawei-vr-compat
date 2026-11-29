@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # verify-slam-builtin.sh —— 真机上验证 SLAM 库是否已内置、能否加载
 # 用法：adb push 到手机后 `sh verify-slam-builtin.sh <包名>`，或直接在手机终端跑。
-PKG="${1:-com.hvr.shell}"
+PKG="${1:-org.cv10.monado.out_of_process}"
 echo "=== 6DoF SLAM 内置库真机自检 ==="
 echo "包名: $PKG"
 

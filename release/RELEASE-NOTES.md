@@ -1,6 +1,19 @@
-# Release Notes · v1.3.0-sm8150
+# Release Notes · v2.0.0-sm8150
 
 构建日期：2026-11-29　目标：一加 7T / SM8150 / Android 11 + 华为 VR Glass（CV10）
+
+## v2.0.0 变更：删除失败实验品 com.hvr.shell，Monado 成为唯一 VR 入口
+
+用户判定 `com.hvr.shell` 自定义 app 无法使用，是失败的实验品。本次：
+
+- **删除** `shell/` 全部源码（58 个文件）、`build/build-app.sh`、`build/build-app.ps1`、`build/build-slam-bridge.sh`。
+- **VR 入口统一**为 Monado CV10 OpenXR runtime（源码编译版 rc.9，`org.cv10.monado.out_of_process`）+ Khronos Broker；手柄/6DoF Kit 由 OpenXR 应用经标准交互 profile 枚举。
+- **发布脚本改造**：`build-release.sh` 不再编译 shell、产物包改名 `cv10-monado-*`；`install.sh` 默认装 Broker + runtime；CI workflow 同步；相关文档去除 shell 路线。
+- **保留**：换芯 dex（`shared/java` → `compat-sbs-panel-fix.dex`）、KSU/LSPosed 模块、原包、6DoF SLAM 资产（`native/`）。
+
+> 以下是历史版本记录（归档，描述的是已被删除的 shell 路线，保留供追溯）。
+
+---
 
 ## v1.3.0 变更：修复「VR 桌面很卡」+「手柄识别不到」（借鉴上游 Monado_CV10）
 

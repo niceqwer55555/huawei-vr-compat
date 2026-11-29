@@ -3,8 +3,8 @@
 # 启动VR桌面 —— 在已安装模块的设备上重建华为 VR 3D 桌面会话
 #
 # 这是 17t/tools/_patch/start_vr_desktop.sh 的用户入口副本。它只在「走原生
-# 华为桌面 + 换芯路线」时需要；若你用的是独立 com.hvr.shell 应用，直接打开
-# 应用即可，不必运行本脚本。
+# 华为桌面 + 换芯路线」时需要；若你用的是 Monado CV10 OpenXR 路线，直接用
+# hello_xr / Monado 启动器即可，不必运行本脚本。
 #
 # 前置：设备需 root（KSU/Magisk），且 /data/local/tmp 下已备好对应库与工具
 #       （详见 INSTALL.md「原生桌面路线」一节）。

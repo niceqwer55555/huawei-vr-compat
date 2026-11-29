@@ -1,26 +1,24 @@
-# HVR VR 框架 · SM8150 版 安装与使用手册
+# CV10 Monado OpenXR 方案 · SM8150 版 安装与使用手册
 
 > 适用：一加 7T / SM8150 / Android 11，配华为 VR Glass（CV10）或 CV10 6DoF Kit。
-> 版本：`v1.3.0-sm8150`　构建日期：2026-11-29
+> 版本：`v2.0.0-sm8150`　构建日期：2026-11-29
 >
-> **v1.3.0**：修复「VR 桌面很卡」与「手柄识别不到」——手柄识别的根因是 BLE 扫描缺运行时权限（现已按上游 Monado_CV10 做法分层申请）；首次打开 App 请在弹窗里允许蓝牙/附近设备权限，或在桌面点「手柄权限」按钮补授权。
->
-> 本手册**如实区分「代码/编译已完成」与「真机待验」**。所有需要眼镜、相机、ARM64 设备的步骤都明确标注，请勿把「打包编译成功」等同于「真机功能已通过」。
+> **v2.0.0（架构变更）**：删除失败的自定义 app `com.hvr.shell`（源码与构建脚本一并移除），VR 入口统一切换为 **Monado CV10 OpenXR runtime**（源码编译版）+ Khronos Broker。手柄/6DoF Kit 由 OpenXR 应用（如 `hello_xr`）通过标准交互 profile 枚举，不再依赖私有渲染链路。
+
+本手册**如实区分「代码/编译已完成」与「真机待验」**。所有需要眼镜、相机、ARM64 设备的步骤都明确标注，请勿把「打包编译成功」等同于「真机功能已通过」。
 
 ---
 
 ## 0. 这套东西是什么、能做什么
 
-它把华为 VR 六包依赖的 EMUI/华为系统层，替换为通用 Android 实现，让华为 VR 桌面能在高通机型上跑起来。发布包里有**两条路线**：
+本方案的 **VR 入口是 Monado CV10 OpenXR runtime**：装上后用 Khronos Broker 选中它，`hello_xr` 等 OpenXR 应用即可枚举到 HMD + controller（CF20 / 手机触控板 / 6DoF Kit）。另有可选换芯增强路线用于恢复华为原生桌面。
 
-| 路线 | 产物 | 是否要 root | 装了就能用？ |
+| 路线 | 产物 | 是否要 root | 说明 |
 |---|---|---|---|
-| **A. 独立应用（推荐先试）** | `apk/com.hvr.shell.apk` | ❌ 不需要 | ✅ 装开即用，自带 VR 桌面/姿态/双目渲染/触摸/手柄/SLAM |
-| **B. 原生桌面 + 换芯增强** | 华为原包 + `compat-sbs-panel-fix.dex` + 模块 | ✅ 需要 KSU/Magisk/LSPosed | ⚠️ 需按本手册逐项部署，真机链路未在本沙箱验收 |
+| **A. Monado OpenXR（核心）** | `openxr-runtime/Monado-CV10-arm64-v8a.apk` + Khronos Broker | ❌ 不需要 | 标准 OpenXR 运行时，向应用暴露 HMD + controller |
+| **B. 原生桌面 + 换芯增强（可选）** | 华为原包 + `compat-sbs-panel-fix.dex` + 模块 | ✅ 需要 KSU/Magisk/LSPosed | 恢复华为原生桌面/视频/投屏，真机链路未验收 |
 
-路线 A 是**真正的「安装就能用」**：一个 APK，不依赖任何华为包，内置全部 11 个 ARM64 so（含 6DoF SLAM 主库）。路线 B 用于恢复华为原生桌面/视频/投屏，属于进阶。
-
-**v1.2.0 新增「路线 C：OpenXR runtime」**：包内附上游已签名的 Monado CV10 OpenXR runtime + Khronos Broker，装上后在 Broker 选中即可让 `hello_xr` 等 OpenXR 应用枚举到 controller（CF20 / 手机触控板 / 6DoF Kit）。这是让「6DoF 手柄数据被 OpenXR 识别」的真正落点，详见 **[OPENXR-验证指南.md](OPENXR-验证指南.md)**。三条路线并存不冲突。
+> 原 `com.hvr.shell` 独立 app 是失败实验品，已删除，不再随包分发；其"VR 桌面/双目渲染/6DoF 取数"能力由 Monado OpenXR runtime + OpenXR 应用承担。完整验证见 **[OPENXR-验证指南.md](OPENXR-验证指南.md)**。
 
 ---
 
@@ -39,32 +37,38 @@
 
 ---
 
-## 2. 快速开始：路线 A（独立应用，5 分钟）
+## 2. 快速开始：路线 A（Monado OpenXR，5 分钟）
 
 ### 2.1 一键安装
 在**电脑**上、发布包根目录执行：
 
 ```bash
-sh 一键安装.sh                       # 单设备，装核心 APK + 基础授权
+sh 一键安装.sh                       # 单设备，装 Broker + Monado runtime
 sh 一键安装.sh 192.168.1.5:5555      # 无线调试 / 多设备时指定
-sh 一键安装.sh <serial> --with-service # 额外装华为 VR 服务 12（增强）
-sh 一键安装.sh <serial> --with-openxr  # 核心 + Monado OpenXR runtime + Broker（让 OpenXR 识别手柄）
-sh 一键安装.sh <serial> --all          # 全部：核心 + 服务 + OpenXR runtime + 工具
-sh 一键安装.sh <serial> --uninstall    # 卸载回退
+sh 一键安装.sh <serial> --with-service # 额外装华为 VR 服务 12（可选增强）
+sh 一键安装.sh <serial> --all          # 全部：runtime + 服务 + 诊断工具
+sh 一键安装.sh <serial> --uninstall    # 卸载 runtime/Broker 回退
 ```
 
-脚本会自动：找 adb → 检测设备 → `install -r -g` 装 APK → 授权悬浮窗/存储/无障碍 → 启动应用。`--with-openxr` / `--all` 还会装 runtime 与 Broker；装完按提示在 Broker 勾选 **Monado CV10 Preview**，再用 `hello_xr` 验证手柄，完整步骤见 [OPENXR-验证指南.md](OPENXR-验证指南.md)。
+脚本会自动：找 adb → 检测设备 → 装 Khronos Broker → 装 Monado CV10 runtime。装完后按下面 2.2 在 Broker 里选中运行时。
 
-### 2.2 手动安装（不想跑脚本）
+### 2.2 选中运行时并验证手柄
+1. 打开 **Khronos OpenXR Runtime Broker** → Installed Runtimes → 勾选 **Monado CV10**。
+2. 眼镜经 DP Alt Mode 的 Type-C 接入手机，弹出 USB 访问请求时点允许。
+3. 手柄首次配对按系统提示允许蓝牙/附近设备权限。
+4. 安装 Khronos `hello_xr`，在 Input 页确认 controller 出现、按键有响应。
+
+完整步骤、三种输入源与 FAQ 见 **[OPENXR-验证指南.md](OPENXR-验证指南.md)**。
+
+### 2.3 手动安装（不想跑脚本）
 ```bash
-adb install -r -g apk/com.hvr.shell.apk
-adb shell pm grant com.hvr.shell android.permission.SYSTEM_ALERT_WINDOW
-adb shell appops set com.hvr.shell MANAGE_EXTERNAL_STORAGE allow
+adb install -r -g openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk
+adb install -r -g openxr-runtime/Monado-CV10-arm64-v8a.apk
+# 然后打开 Broker 勾选 Monado CV10
 ```
-首次打开后，按提示去 **设置 → 无障碍** 打开「HVR 手柄全局接管」，否则手柄按键无法全局导航（手机触摸不受影响）。
 
-### 2.3 进入 VR
-把眼镜接到手机，应用检测到位会自动把界面投到眼镜屏。SBS 口径为**横屏 3200×1600、单眼 1600×1600、左右眼同一帧**。若未自动进入，手动打开 `VR` 应用即可。
+### 2.4 进入 VR
+用 `hello_xr` 或 Monado 自带启动器进入 VR。显示几何由 Monado 管理（CV10 默认每眼 2240×2240，可在 Monado 设置里调整）。
 
 ---
 
@@ -112,26 +116,27 @@ sh 启动VR桌面.sh <serial>            # 在设备上以 root 执行
 ## 4. 6DoF Kit 与 SLAM（状态：识别完成，平移待真机验收）
 
 - 外置 6DoF Kit 的**识别已修复**：按 `12d1:3a09` HID interface 2 + `Y8/1280×481/LENS_FACING_EXTERNAL` 相机精确识别。首次插入会弹 USB 授权，请点允许。
-- **旋转（3DoF）通路已打通**；**真正的 6DoF 平移需要把双目帧喂进 SLAM，本沙箱无法验收**。
-- 自检（任何设备可跑，验证库是否内置成功）：
+- **旋转（3DoF）通路已打通**；**真正的 6DoF 平移需要把双目帧喂进 SLAM，本沙箱无法验收**（上游 Monado 亦标注"待真机验收"）。
+- 自检（验证 Monado runtime 内 SLAM 库是否内置成功）：
   ```bash
-  adb shell am start -n com.hvr.shell/.ShellActivity
-  # 应用内点「SLAM自检」/「硬件诊断」，查看「6DoF SLAM 内置库」是否 存在:是 / 校验:通过
+  # 电脑上执行，传入 Monado 包名
+  sh tools/verify-slam-builtin.sh <serial> org.cv10.monado.out_of_process
   ```
-  或在电脑上：`sh tools/verify-slam-builtin.sh <serial>`。
+  或在 Monado 设置里查看 6DoF Kit 状态；有效位姿需在 OpenXR 应用里读 `/input/aim/pose` 的位置分量。
 - 内置库 SHA-256（与 Monado 期望逐字节一致）：`2268ff5e2b26e67da395af6c57980f15f23e6199c4cb942d5fb959b3eb9b46a9`。
 - 空白帧自检**不产生有效位姿**（预期），只证明库能加载、引擎能跑；有效位姿必须真机双目+IMU。详见 `docs/6DoF-SLAM库内置方案.md`。
 
 ### 4.1 关于「6DoF 手柄数据能否被 OpenXR 识别」（v1.2.0 已修复）
 
 结论演进：
-- **v1.1.0**：数据链 Java 层就绪并编进 APK（Monado 5 个手柄类 + JNI 桥 5 个 Hands 符号 + 硬件诊断自检），但**本包不含 native OpenXR runtime**，OpenXR 应用无法枚举 controller。
-- **v1.2.0（当前）**：**直接集成上游已签名的 Monado CV10 OpenXR runtime + Khronos Broker**，补齐了缺失的 native runtime 那一半。runtime APK 内含 `libopenxr_monado.so`、`libopenxr_loader.so`、`libmonado-service.so`，并已注册 `/interaction_profiles/google/daydream_controller`（手机触控板）、`/interaction_profiles/huawei/controller`（CF20 / 6DoF Kit）、`/input/select/click` 等交互 profile——**OpenXR 应用可枚举并绑定 controller**。
+- **v1.1.0**：数据链 Java 层就绪并编进私有 app，但**不含 native OpenXR runtime**，OpenXR 应用无法枚举 controller。
+- **v1.2.0**：集成上游已签名的 Monado CV10 OpenXR runtime + Khronos Broker，补齐 native runtime 那一半。
+- **v2.0.0（当前）**：删除失败的私有 app `com.hvr.shell`，**Monado CV10（源码编译版）成为唯一 VR 入口**。runtime 内含 `libopenxr_monado.so`、`libopenxr_loader.so`、`libmonado-service.so`，注册 `/interaction_profiles/google/daydream_controller`（手机触控板）、`/interaction_profiles/huawei/controller`（CF20 / 6DoF Kit）、`/input/select/click`——**OpenXR 应用可枚举并绑定 controller**。
 
 现在怎么做：
 ```bash
-sh 一键安装.sh <serial> --with-openxr       # 自动装 runtime + Broker
-# 然后打开 Khronos Broker → Installed Runtimes → 勾选 Monado CV10 Preview
+sh 一键安装.sh <serial>                     # 自动装 Broker + Monado runtime
+# 然后打开 Khronos Broker → Installed Runtimes → 勾选 Monado CV10
 # 再装 Khronos hello_xr，在 Input 页确认 controller 出现、按键有响应
 ```
 **完整步骤、三种输入源、FAQ 与真机验收清单见 [OPENXR-验证指南.md](OPENXR-验证指南.md)**——这是判断"OpenXR 能否识别手柄"的唯一可信标准。
@@ -144,13 +149,13 @@ sh 一键安装.sh <serial> --with-openxr       # 自动装 runtime + Broker
 
 | 检查项 | 方法 | 期望 |
 |---|---|---|
-| APK 安装 | `adb shell pm path com.hvr.shell` | 返回 base.apk 路径 |
-| 签名有效 | `apksigner verify apk/com.hvr.shell.apk` | Verified v2/v3 |
-| 库内置 | `unzip -l apk/com.hvr.shell.apk \| grep arm64` | 11 个 so |
+| Broker 安装 | `adb shell pm path org.khronos.openxr.runtime_broker` | 返回 base.apk 路径 |
+| Runtime 安装 | `adb shell pm path org.cv10.monado.out_of_process` | 返回 base.apk 路径 |
+| 签名有效 | `apksigner verify openxr-runtime/Monado-CV10-arm64-v8a.apk` | Verified v2/v3 |
+| OpenXR 枚举 | Broker 选中 Monado 后跑 `hello_xr` | Input 页出现 controller |
 | 显示几何 | `sh tools/vr-display-check.sh <serial>` | 外显 3200×1600 |
-| 输入链 | `sh tools/vr-input-check.sh <serial>` | 触摸/手柄/6DoF 状态 |
 | VR Mode | `sh tools/vr-mode-capability-check.sh <serial>` | 高通低延迟路径可用 |
-| SLAM | 应用内「SLAM自检」 | 库存在、校验通过、引擎可 init |
+| SLAM 库 | `sh tools/verify-slam-builtin.sh <serial> org.cv10.monado.out_of_process` | 库存在、校验通过 |
 
 ---
 
@@ -166,13 +171,13 @@ A：本方案坚持**不降帧**。确认已开 AOSP VR Mode / 低延迟路径�
 A：SBS 口径是横屏 3200×1600、单眼 1600×1600、左右眼同一帧。路线 B 需 `hvr.radius=0.032544`（启动脚本已设）。见 `docs/SBS-VERIFY.md`。
 
 **Q：CF20 手柄连上但按键没反应？**
-A：路线 A 开了无障碍「HVR 手柄全局接管」即可。华为 Unity 原生桌面里 CF20 的原生控制器注册链仍未打通（真机未验），属已知边界。
+A：确认已在 Khronos Broker 勾选 Monado CV10，且手柄蓝牙/附近设备权限已授予；在 `hello_xr` Input 页观察 controller 是否出现。华为 Unity 原生桌面里 CF20 的原生控制器注册链仍未打通（真机未验），属已知边界。
 
 **Q：6DoF 手柄能转动但没有平移？**
-A：当前只做到识别 + IMU 旋转，平移需真机双目 SLAM 验收，见第 4 节。
+A：当前只做到识别 + IMU 旋转，真正的平移需真机双目 SLAM 验收（上游 Monado 亦标注待验收），见第 4 节。
 
 **Q：如何卸载 / 回退？**
-A：`sh 一键安装.sh <serial> --uninstall` 卸核心应用；路线 B 的模块在 Magisk/KSU 里禁用，原包可 `adb uninstall` 后重装基线。
+A：`sh 一键安装.sh <serial> --uninstall` 卸 Monado runtime 与 Broker；路线 B 的模块在 Magisk/KSU 里禁用，原包可 `adb uninstall` 后重装基线。
 
 ---
 
