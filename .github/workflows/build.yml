@@ -1,0 +1,67 @@
+name: Build HVR Compat
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK (platform 30 + build-tools)
+        uses: android-actions/setup-android@v3
+      - name: Install SDK components
+        run: |
+          sdkmanager "platforms;android-30" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+
+      - name: Locate tool paths
+        run: |
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-30/android.jar"
+          # build-tools 34 里 aapt2/zipalign/apksigner/d8 都是可执行文件
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          test -f "$ANDROID_JAR" || { echo "missing android.jar"; exit 1; }
+          for t in aapt2 zipalign apksigner d8; do
+            test -x "$BUILD_TOOLS/$t" || { echo "missing $t"; exit 1; }
+          done
+          echo "ANDROID_JAR=$ANDROID_JAR" >> $GITHUB_ENV
+          echo "BUILD_TOOLS=$BUILD_TOOLS" >> $GITHUB_ENV
+          echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
+
+      - name: Build shell app APK (javac + d8 + sign)
+        run: |
+          chmod +x build/build-app.sh
+          REVISION="${GITHUB_REF_NAME}-${GITHUB_SHA::7}" \
+            sh build/build-app.sh
+
+      - name: Build compat dex (switch-chip layer)
+        run: |
+          chmod +x tools/build-compat-dex.sh
+          ANDROID_JAR="$ANDROID_JAR" D8_JAR="$BUILD_TOOLS/lib/d8.jar" \
+            sh tools/build-compat-dex.sh
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          cp -v build/out/*.apk dist/ 2>/dev/null || true
+          cp -v build/compat-dex/*.dex dist/ 2>/dev/null || true
+          ls -lh dist/
+          test -n "$(ls -A dist/)" || { echo "no artifacts produced"; exit 1; }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hvr-compat-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
