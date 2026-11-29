@@ -8,6 +8,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write   # 允许 tag push 时创建 Release 并上传附件
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -92,3 +95,16 @@ jobs:
           name: hvr-vr-sm8150-${{ github.sha }}
           path: dist/*
           if-no-files-found: error
+
+      # 打 tag 时自动把产物发布为 GitHub Release 附件（"编译到 tag"）
+      - name: Publish Release (tag push only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/*.dex
+            dist/*.tar.gz
+            dist/*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: false
