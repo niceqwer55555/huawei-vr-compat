@@ -77,3 +77,7 @@ fix/signing/
 *.keystore
 *.p12
 *.pem
+
+# 发布包：构建脚本与手册入库，编译产物（tar.gz/zip/展开目录）走 GitHub Release 附件
+release/dist/
+release/assets/

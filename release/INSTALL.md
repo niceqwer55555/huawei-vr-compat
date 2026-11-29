@@ -1,0 +1,164 @@
+# HVR VR 框架 · SM8150 版 安装与使用手册
+
+> 适用：一加 7T / SM8150 / Android 11，配华为 VR Glass（CV10）或 CV10 6DoF Kit。
+> 版本：`v1.0.0-sm8150`　构建日期：2026-11-29
+>
+> 本手册**如实区分「代码/编译已完成」与「真机待验」**。所有需要眼镜、相机、ARM64 设备的步骤都明确标注，请勿把「打包编译成功」等同于「真机功能已通过」。
+
+---
+
+## 0. 这套东西是什么、能做什么
+
+它把华为 VR 六包依赖的 EMUI/华为系统层，替换为通用 Android 实现，让华为 VR 桌面能在高通机型上跑起来。发布包里有**两条路线**：
+
+| 路线 | 产物 | 是否要 root | 装了就能用？ |
+|---|---|---|---|
+| **A. 独立应用（推荐先试）** | `apk/com.hvr.shell.apk` | ❌ 不需要 | ✅ 装开即用，自带 VR 桌面/姿态/双目渲染/触摸/手柄/SLAM |
+| **B. 原生桌面 + 换芯增强** | 华为原包 + `compat-sbs-panel-fix.dex` + 模块 | ✅ 需要 KSU/Magisk/LSPosed | ⚠️ 需按本手册逐项部署，真机链路未在本沙箱验收 |
+
+路线 A 是**真正的「安装就能用」**：一个 APK，不依赖任何华为包，内置全部 11 个 ARM64 so（含 6DoF SLAM 主库）。路线 B 用于恢复华为原生桌面/视频/投屏，属于进阶。
+
+---
+
+## 1. 前置条件
+
+### 1.1 手机端
+- 一加 7T（SM8150）或同平台机型，Android 11（建议 hotdogb 内核，已开启 DP Alt Mode / VR Mode）。
+- 开发者选项 → **USB 调试**开启，首次连接点「允许」。
+- 电脑装 [platform-tools](https://developer.android.com/tools/releases/platform-tools)（含 `adb`），并加入 PATH。
+- 眼镜通过 **DP Alt Mode**（支持视频输出的 Type-C）接入手机；普通仅充电 Type-C 不行。
+
+### 1.2 路线 B 额外需要
+- KernelSU 或 Magisk（用于 `/dev/hwvr1` HID 重建模块）。
+- LSPosed 框架（用于显示路由模块，可选）。
+- 华为 VR 原包 6 个 + 华为 VR 服务 12（见 `原包说明/说明.txt`）。
+
+---
+
+## 2. 快速开始：路线 A（独立应用，5 分钟）
+
+### 2.1 一键安装
+在**电脑**上、发布包根目录执行：
+
+```bash
+sh 一键安装.sh                       # 单设备，装核心 APK + 基础授权
+sh 一键安装.sh 192.168.1.5:5555      # 无线调试 / 多设备时指定
+sh 一键安装.sh <serial> --with-service # 额外装华为 VR 服务 12（增强）
+sh 一键安装.sh <serial> --uninstall    # 卸载回退
+```
+
+脚本会自动：找 adb → 检测设备 → `install -r -g` 装 APK → 授权悬浮窗/存储/无障碍 → 启动应用。
+
+### 2.2 手动安装（不想跑脚本）
+```bash
+adb install -r -g apk/com.hvr.shell.apk
+adb shell pm grant com.hvr.shell android.permission.SYSTEM_ALERT_WINDOW
+adb shell appops set com.hvr.shell MANAGE_EXTERNAL_STORAGE allow
+```
+首次打开后，按提示去 **设置 → 无障碍** 打开「HVR 手柄全局接管」，否则手柄按键无法全局导航（手机触摸不受影响）。
+
+### 2.3 进入 VR
+把眼镜接到手机，应用检测到位会自动把界面投到眼镜屏。SBS 口径为**横屏 3200×1600、单眼 1600×1600、左右眼同一帧**。若未自动进入，手动打开 `VR` 应用即可。
+
+---
+
+## 3. 路线 B：原生桌面 + 换芯增强
+
+> 这一节面向要恢复**华为原生 VR 桌面 / 视频 / 投屏**的用户。需要 root，步骤较多，请在了解风险后操作。
+
+### 3.1 安装系统层模块
+1. **KSU/Magisk 模块**（重建 `/dev/hwvr1`，按协议探测 HID 控制接口）：
+   - Magisk → 模块 → 从本地安装 `modules/hwvr_compat.zip`，重启。
+   - KernelSU 用户把 zip 内 `hwvr_compat/` 作为模块目录部署（或用 `ksud module install`）。
+2. **一加 7T 自启动模块**（可选）：Magisk/KernelSU 安装 `modules/vrglass-autostart.zip`，实现插眼镜自动起桌面。
+3. **LSPosed 显示路由模块**（可选）：安装后去 LSPosed 启用 `com.hvr.displayrouting`，勾选作用域（`android` + 华为 VR 包），重启相关进程。本发布包未预编译该模块 APK，源码在 `lsposed/hvr-display-routing/`，按仓库内 `lsposed/README.md` 编译。
+
+### 3.2 安装华为原包 + 换芯 dex
+1. 按 `原包说明/说明.txt` 备齐 6 个华为原包和华为 VR 服务 12。
+2. 安装原包（同签名，用仓库内统一调试签名打包）：
+   ```bash
+   adb install -r 原包/com.huawei.hvrsdkserverapp.apk
+   adb install -r 原包/com.huawei.vrlauncherx.apk
+   adb install -r 原包/com.huawei.vrservice.apk
+   adb install -r 原包/com.huawei.vrvirtualscreen.apk
+   adb install -r 原包/com.huawei.vrhandle.apk
+   adb install -r 原包/com.huawei.appmarket.vr.apk
+   adb install -r apk/华为VR服务-12.0.0.302.apk
+   ```
+3. 换芯（注入 SBS 面板修复 dex，免重编整包）：
+   ```bash
+   # 仓库内提供工具（见 docs/SBS-VERIFY.md）：
+   sh tools/apply-sbs-panel-fix.sh <serial> com.huawei.vrvirtualscreen
+   sh tools/apply-sbs-panel-fix.sh <serial> com.huawei.vrlauncherx
+   ```
+   本包附的 `apk/compat-sbs-panel-fix.dex` 即换芯用的 dex。
+
+### 3.3 启动原生桌面
+```bash
+sh 一键安装.sh <serial> --all        # 先把 tools/ 推到设备
+sh 启动VR桌面.sh <serial> push       # 推启动脚本
+sh 启动VR桌面.sh <serial>            # 在设备上以 root 执行
+```
+日志在设备 `/data/local/tmp/vr_desktop.log`。脚本会动态探测眼镜 displayId（**从不猜**）、设置 `hvr.radius` 消重影、跳过 6DoF 引导页、复位 VR 服务链。
+
+---
+
+## 4. 6DoF Kit 与 SLAM（状态：识别完成，平移待真机验收）
+
+- 外置 6DoF Kit 的**识别已修复**：按 `12d1:3a09` HID interface 2 + `Y8/1280×481/LENS_FACING_EXTERNAL` 相机精确识别。首次插入会弹 USB 授权，请点允许。
+- **旋转（3DoF）通路已打通**；**真正的 6DoF 平移需要把双目帧喂进 SLAM，本沙箱无法验收**。
+- 自检（任何设备可跑，验证库是否内置成功）：
+  ```bash
+  adb shell am start -n com.hvr.shell/.ShellActivity
+  # 应用内点「SLAM自检」/「硬件诊断」，查看「6DoF SLAM 内置库」是否 存在:是 / 校验:通过
+  ```
+  或在电脑上：`sh tools/verify-slam-builtin.sh <serial>`。
+- 内置库 SHA-256（与 Monado 期望逐字节一致）：`2268ff5e2b26e67da395af6c57980f15f23e6199c4cb942d5fb959b3eb9b46a9`。
+- 空白帧自检**不产生有效位姿**（预期），只证明库能加载、引擎能跑；有效位姿必须真机双目+IMU。详见 `docs/6DoF-SLAM库内置方案.md`。
+
+---
+
+## 5. 验收清单
+
+| 检查项 | 方法 | 期望 |
+|---|---|---|
+| APK 安装 | `adb shell pm path com.hvr.shell` | 返回 base.apk 路径 |
+| 签名有效 | `apksigner verify apk/com.hvr.shell.apk` | Verified v2/v3 |
+| 库内置 | `unzip -l apk/com.hvr.shell.apk \| grep arm64` | 11 个 so |
+| 显示几何 | `sh tools/vr-display-check.sh <serial>` | 外显 3200×1600 |
+| 输入链 | `sh tools/vr-input-check.sh <serial>` | 触摸/手柄/6DoF 状态 |
+| VR Mode | `sh tools/vr-mode-capability-check.sh <serial>` | 高通低延迟路径可用 |
+| SLAM | 应用内「SLAM自检」 | 库存在、校验通过、引擎可 init |
+
+---
+
+## 6. 常见问题（FAQ）
+
+**Q：装上打开是黑屏 / 没进眼镜？**
+A：先确认是 DP Alt Mode 的 Type-C（能视频输出）；再 `sh tools/vr-display-check.sh <serial>` 看外显是否被识别为 `HUAWEIAV03` / 3200×1600。手机屏有画面、眼镜黑，多为面板选择/EDID 问题，见 `docs/SBS-VERIFY.md`。
+
+**Q：画面很卡、掉帧？**
+A：本方案坚持**不降帧**。确认已开 AOSP VR Mode / 低延迟路径（`tools/vr-mode-capability-check.sh`），源码里 `setFrameRate(90)` + `eglSwapInterval(0)` + 前缓冲自动刷新已启用。不要用任何"降到 72/60"的配置。
+
+**Q：左右眼重影 / 双image？**
+A：SBS 口径是横屏 3200×1600、单眼 1600×1600、左右眼同一帧。路线 B 需 `hvr.radius=0.032544`（启动脚本已设）。见 `docs/SBS-VERIFY.md`。
+
+**Q：CF20 手柄连上但按键没反应？**
+A：路线 A 开了无障碍「HVR 手柄全局接管」即可。华为 Unity 原生桌面里 CF20 的原生控制器注册链仍未打通（真机未验），属已知边界。
+
+**Q：6DoF 手柄能转动但没有平移？**
+A：当前只做到识别 + IMU 旋转，平移需真机双目 SLAM 验收，见第 4 节。
+
+**Q：如何卸载 / 回退？**
+A：`sh 一键安装.sh <serial> --uninstall` 卸核心应用；路线 B 的模块在 Magisk/KSU 里禁用，原包可 `adb uninstall` 后重装基线。
+
+---
+
+## 7. 已知边界（务必阅读）
+
+1. 本发布包在**沙箱内完成编译、签名、打包与静态校验**；沙箱无 ARM64 一加 7T、无眼镜、无 Y8 相机，**所有真机功能（触摸点亮、手柄进 Unity、6DoF 平移、呈现延迟）需在真机确认**。
+2. 路线 B 的 `*-full.apk` 补丁包需在 Windows 上用 apktool + 仓库补丁脚本重建（见仓库 `fix/一键修复VR框架.sh` 头部说明），本发布包只提供换芯 dex 与工具，**不含预编译的 full.apk**。
+3. 华为原包受单文件体积限制，未直接塞进发布包，见 `原包说明/说明.txt`。
+4. LSPosed 显示路由模块未预编译 APK，需按仓库源码编译。
+
+技术细节入口见 `docs/` 目录与仓库根 `README.md`。
