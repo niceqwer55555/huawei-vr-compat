@@ -1,6 +1,19 @@
-# Release Notes · v1.1.0-sm8150
+# Release Notes · v1.2.0-sm8150
 
 构建日期：2026-11-29　目标：一加 7T / SM8150 / Android 11 + 华为 VR Glass（CV10）
+
+## v1.2.0 变更：集成官方 OpenXR runtime —— 让 OpenXR 真正识别 controller
+
+回答「6DoF 手柄数据能被 OpenXR 识别吗」的**最后一环**：不再从零编译 Monado，而是直接集成上游已签名、已实测的 OpenXR runtime。
+
+- **新增 `openxr-runtime/`**：`Monado-CV10-0.1.4-rc.8-arm64-v8a.apk`（GPL-3.0，`org.cv10.monado.out_of_process.launcher_preview`）+ `Khronos-OpenXR-Runtime-Broker-1.0.0.apk`（Apache-2.0），均按上游 SHA-256 校验通过（`ab964204…` / `010e67bd…`），仅原样分发。
+- **确认含完整 native runtime**：APK 内 `libopenxr_monado.so`(2MB) + `libopenxr_loader.so` + `libmonado-service.so` + `libcv10-kit-slam.so`；strings 实证注册了 `/interaction_profiles/google/daydream_controller`、`/interaction_profiles/huawei/controller`、`/input/select/click` 等 controller 交互 profile——这是 OpenXR 能枚举并绑定 controller 的直接证据。
+- **一键安装** `--with-openxr` / `--all` 自动装 runtime + Broker，失败时尝试卸载旧签名重装；`--uninstall` 一并清理。
+- **新增 `OPENXR-验证指南.md`**：Broker 选择、hello_xr 对照测试、CF20/手机触控板/6DoF Kit 三种输入源、交互 profile、FAQ、真机验收清单。
+- **新增 `fetch-openxr-runtime.sh`**：可复用下载/校验脚本（支持 `MIRROR=` 代理），CI 或他人补齐素材用。
+- **边界（如实）**：上游在 Fold7 上有 hello_xr 出画/controller 实测；**一加 7T 未做真机验收**。runtime 集成 ≠ 真机通过，请按指南逐项验收。
+
+> 一句话：v1.1.0 补了数据入口，v1.2.0 补齐 native runtime——OpenXR 识别手柄的整条链已在包内，剩真机验收。
 
 ## v1.1.0 变更：6DoF Kit 手柄数据链接入 OpenXR Java 层
 

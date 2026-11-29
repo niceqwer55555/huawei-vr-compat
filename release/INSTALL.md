@@ -1,7 +1,7 @@
 # HVR VR 框架 · SM8150 版 安装与使用手册
 
 > 适用：一加 7T / SM8150 / Android 11，配华为 VR Glass（CV10）或 CV10 6DoF Kit。
-> 版本：`v1.0.0-sm8150`　构建日期：2026-11-29
+> 版本：`v1.2.0-sm8150`　构建日期：2026-11-29
 >
 > 本手册**如实区分「代码/编译已完成」与「真机待验」**。所有需要眼镜、相机、ARM64 设备的步骤都明确标注，请勿把「打包编译成功」等同于「真机功能已通过」。
 
@@ -17,6 +17,8 @@
 | **B. 原生桌面 + 换芯增强** | 华为原包 + `compat-sbs-panel-fix.dex` + 模块 | ✅ 需要 KSU/Magisk/LSPosed | ⚠️ 需按本手册逐项部署，真机链路未在本沙箱验收 |
 
 路线 A 是**真正的「安装就能用」**：一个 APK，不依赖任何华为包，内置全部 11 个 ARM64 so（含 6DoF SLAM 主库）。路线 B 用于恢复华为原生桌面/视频/投屏，属于进阶。
+
+**v1.2.0 新增「路线 C：OpenXR runtime」**：包内附上游已签名的 Monado CV10 OpenXR runtime + Khronos Broker，装上后在 Broker 选中即可让 `hello_xr` 等 OpenXR 应用枚举到 controller（CF20 / 手机触控板 / 6DoF Kit）。这是让「6DoF 手柄数据被 OpenXR 识别」的真正落点，详见 **[OPENXR-验证指南.md](OPENXR-验证指南.md)**。三条路线并存不冲突。
 
 ---
 
@@ -44,10 +46,12 @@
 sh 一键安装.sh                       # 单设备，装核心 APK + 基础授权
 sh 一键安装.sh 192.168.1.5:5555      # 无线调试 / 多设备时指定
 sh 一键安装.sh <serial> --with-service # 额外装华为 VR 服务 12（增强）
+sh 一键安装.sh <serial> --with-openxr  # 核心 + Monado OpenXR runtime + Broker（让 OpenXR 识别手柄）
+sh 一键安装.sh <serial> --all          # 全部：核心 + 服务 + OpenXR runtime + 工具
 sh 一键安装.sh <serial> --uninstall    # 卸载回退
 ```
 
-脚本会自动：找 adb → 检测设备 → `install -r -g` 装 APK → 授权悬浮窗/存储/无障碍 → 启动应用。
+脚本会自动：找 adb → 检测设备 → `install -r -g` 装 APK → 授权悬浮窗/存储/无障碍 → 启动应用。`--with-openxr` / `--all` 还会装 runtime 与 Broker；装完按提示在 Broker 勾选 **Monado CV10 Preview**，再用 `hello_xr` 验证手柄，完整步骤见 [OPENXR-验证指南.md](OPENXR-验证指南.md)。
 
 ### 2.2 手动安装（不想跑脚本）
 ```bash
@@ -116,14 +120,21 @@ sh 启动VR桌面.sh <serial>            # 在设备上以 root 执行
 - 内置库 SHA-256（与 Monado 期望逐字节一致）：`2268ff5e2b26e67da395af6c57980f15f23e6199c4cb942d5fb959b3eb9b46a9`。
 - 空白帧自检**不产生有效位姿**（预期），只证明库能加载、引擎能跑；有效位姿必须真机双目+IMU。详见 `docs/6DoF-SLAM库内置方案.md`。
 
-### 4.1 关于「6DoF 手柄数据能否被 OpenXR 识别」（v1.1.0）
+### 4.1 关于「6DoF 手柄数据能否被 OpenXR 识别」（v1.2.0 已修复）
 
-结论：**数据链 Java 层已就绪并编进 APK，但本包不含 native OpenXR runtime，OpenXR 应用仍无法枚举到 controller。**
+结论演进：
+- **v1.1.0**：数据链 Java 层就绪并编进 APK（Monado 5 个手柄类 + JNI 桥 5 个 Hands 符号 + 硬件诊断自检），但**本包不含 native OpenXR runtime**，OpenXR 应用无法枚举 controller。
+- **v1.2.0（当前）**：**直接集成上游已签名的 Monado CV10 OpenXR runtime + Khronos Broker**，补齐了缺失的 native runtime 那一半。runtime APK 内含 `libopenxr_monado.so`、`libopenxr_loader.so`、`libmonado-service.so`，并已注册 `/interaction_profiles/google/daydream_controller`（手机触控板）、`/interaction_profiles/huawei/controller`（CF20 / 6DoF Kit）、`/input/select/click` 等交互 profile——**OpenXR 应用可枚举并绑定 controller**。
 
-- v1.1.0 已把 Monado 的 `Cv10KitTrackingService`（`readHand()`/`readPose()`）、`Cv10KitHands`、外置相机/HID 类编进 APK，JNI 桥含匹配的 5 个 Hands native 符号——这是 native runtime 通过 JNI 取手柄位姿的**数据入口**。
-- 在「硬件诊断」里新增了 **OpenXR 手柄链路自检**：报告 JNI 桥加载、手部 SDK 文件是否就位、`readHand`/`readPose` 入口是否在包内。
-- 要让 OpenXR 真正识别手柄，仍需三步（本包未含）：① 真机从原厂 `hvrsdkserverapp.apk` 导入 `hand-config.bin` + 手部模型；② 补齐并编译 Monado native runtime（`cv10_device.c`/`cv10_controller.c`，提供 `XrAction`/controller 设备）；③ 真机 Y8 双目 + Kit IMU 产出有效位姿。
-- 若只是想**验证 OpenXR 手柄链路是否通畅**，最快路径是直接在真机装 Monado_CV10 官方 APK + `hello_xr` 对照测试（见 `docs/Monado-CV10-仓库分析.md`）。
+现在怎么做：
+```bash
+sh 一键安装.sh <serial> --with-openxr       # 自动装 runtime + Broker
+# 然后打开 Khronos Broker → Installed Runtimes → 勾选 Monado CV10 Preview
+# 再装 Khronos hello_xr，在 Input 页确认 controller 出现、按键有响应
+```
+**完整步骤、三种输入源、FAQ 与真机验收清单见 [OPENXR-验证指南.md](OPENXR-验证指南.md)**——这是判断"OpenXR 能否识别手柄"的唯一可信标准。
+
+仍待真机验证的边界：一加 7T 上 hello_xr 枚举 controller、CF20/手机触控板实际响应、6DoF Kit 光学手部位姿（需从原厂 APK 导入 `hand-config.bin` + 手部模型）、6DoF 平移位姿。上游在 Fold7 上有实测记录，**一加 7T 未验**。
 
 ---
 

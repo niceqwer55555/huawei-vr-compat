@@ -4,6 +4,7 @@
 #
 # 产物：release/dist/hvr-vr-sm8150-<VERSION>.tar.gz（+ .zip）
 # 包内含：独立 VR 应用 APK（内置 SLAM）、华为 VR 服务 12、换芯 dex、
+#        【Monado CV10 OpenXR runtime + Khronos Broker（让 OpenXR 识别 controller）】
 #        KSU/Magisk/LSPosed 模块、全部诊断工具、native 库、技术文档与指导手册。
 #
 # 用法：
@@ -124,7 +125,8 @@ fi
 step "组装发布目录: $STAGE"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/apk" "$STAGE/modules" "$STAGE/tools" \
-         "$STAGE/native/arm64-v8a" "$STAGE/docs" "$STAGE/原包说明"
+         "$STAGE/native/arm64-v8a" "$STAGE/docs" "$STAGE/原包说明" \
+         "$STAGE/openxr-runtime"
 
 # APK
 cp -f "$OUT/com.hvr.shell-$VERSION.apk" "$STAGE/apk/com.hvr.shell.apk"
@@ -137,6 +139,30 @@ else
     cp -f "$ROOT/原包/com.huawei.vrservice.apk" "$STAGE/apk/华为VR服务-12.0.0.302.apk"
 fi
 cp -f "$OUT/compat-sbs-panel-fix-$VERSION.dex" "$STAGE/apk/compat-sbs-panel-fix.dex"
+
+# Monado CV10 OpenXR runtime + Broker（让 OpenXR 应用能枚举 controller）
+# 素材由 release/fetch-openxr-runtime.sh 从上游 v0.1.4-rc.8 下载并校验后放入 assets
+if [ -f "$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk" ] \
+   && [ -f "$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" ]; then
+    cp -f "$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk" "$STAGE/openxr-runtime/"
+    cp -f "$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" "$STAGE/openxr-runtime/"
+    # 只保留与本包相关的两个校验行，附来源说明
+    grep -E 'Broker-1.0.0.apk|arm64-v8a.apk' "$REL/assets/SHA256SUMS" \
+        > "$STAGE/openxr-runtime/SHA256SUMS" 2>/dev/null || true
+    cat > "$STAGE/openxr-runtime/来源.txt" <<'EOF'
+Monado CV10 OpenXR runtime v0.1.4-rc.8 (arm64-v8a)
+来源: https://github.com/RayforLoy/Monado_CV10/releases/tag/v0.1.4-rc.8
+许可证: GPL-3.0（上游 Monado，基于 ce2b721）
+包名: org.cv10.monado.out_of_process.launcher_preview
+用途: 向 OpenXR 应用暴露 HMD 与 controller（CF20 / 手机触控板 / 6DoF Kit）
+Broker: org.khronos.openxr.runtime_broker（Khronos 官方，Apache-2.0）
+校验: sha256sum -c SHA256SUMS（两个 APK 均须 OK）
+本包仅原样分发，未修改上游二进制。安装与验证见 OPENXR-验证指南.md。
+EOF
+    echo "  OpenXR runtime + Broker 已入包"
+else
+    echo "  [WARN] release/assets 缺少 runtime/Broker，跳过。运行 release/fetch-openxr-runtime.sh 补齐。"
+fi
 
 # native 库（备查 / 手动导入回退路径）
 cp -f "$ROOT"/native/arm64-v8a/*.so "$STAGE/native/arm64-v8a/" 2>/dev/null || true
@@ -184,10 +210,11 @@ for d in \
 done
 
 # 手册与版本说明
-cp -f "$REL/INSTALL.md"       "$STAGE/INSTALL.md"
-cp -f "$REL/README.md"        "$STAGE/README.md"
-cp -f "$REL/RELEASE-NOTES.md" "$STAGE/RELEASE-NOTES.md"
-cp -f "$REL/原包说明.txt"      "$STAGE/原包说明/说明.txt"
+cp -f "$REL/INSTALL.md"          "$STAGE/INSTALL.md"
+cp -f "$REL/README.md"           "$STAGE/README.md"
+cp -f "$REL/RELEASE-NOTES.md"    "$STAGE/RELEASE-NOTES.md"
+cp -f "$REL/OPENXR-验证指南.md"  "$STAGE/OPENXR-验证指南.md"
+cp -f "$REL/原包说明.txt"         "$STAGE/原包说明/说明.txt"
 
 # ---------------------------------------------------------------------------
 # 校验和 + 打包
