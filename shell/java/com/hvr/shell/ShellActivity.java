@@ -593,7 +593,8 @@ public final class ShellActivity extends Activity {
     private void showProbeDialog() {
         final String report = CapabilityProbe.run(this)
                 + "\n===== 6DoF SLAM 内置库 =====\n"
-                + SlamSelfTest.checkLibrary(this);
+                + SlamSelfTest.checkLibrary(this)
+                + "\n" + SlamSelfTest.checkHands(this);
 
         TextView body = new TextView(this);
         body.setText(report);

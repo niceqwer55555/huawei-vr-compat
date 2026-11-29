@@ -116,6 +116,15 @@ sh 启动VR桌面.sh <serial>            # 在设备上以 root 执行
 - 内置库 SHA-256（与 Monado 期望逐字节一致）：`2268ff5e2b26e67da395af6c57980f15f23e6199c4cb942d5fb959b3eb9b46a9`。
 - 空白帧自检**不产生有效位姿**（预期），只证明库能加载、引擎能跑；有效位姿必须真机双目+IMU。详见 `docs/6DoF-SLAM库内置方案.md`。
 
+### 4.1 关于「6DoF 手柄数据能否被 OpenXR 识别」（v1.1.0）
+
+结论：**数据链 Java 层已就绪并编进 APK，但本包不含 native OpenXR runtime，OpenXR 应用仍无法枚举到 controller。**
+
+- v1.1.0 已把 Monado 的 `Cv10KitTrackingService`（`readHand()`/`readPose()`）、`Cv10KitHands`、外置相机/HID 类编进 APK，JNI 桥含匹配的 5 个 Hands native 符号——这是 native runtime 通过 JNI 取手柄位姿的**数据入口**。
+- 在「硬件诊断」里新增了 **OpenXR 手柄链路自检**：报告 JNI 桥加载、手部 SDK 文件是否就位、`readHand`/`readPose` 入口是否在包内。
+- 要让 OpenXR 真正识别手柄，仍需三步（本包未含）：① 真机从原厂 `hvrsdkserverapp.apk` 导入 `hand-config.bin` + 手部模型；② 补齐并编译 Monado native runtime（`cv10_device.c`/`cv10_controller.c`，提供 `XrAction`/controller 设备）；③ 真机 Y8 双目 + Kit IMU 产出有效位姿。
+- 若只是想**验证 OpenXR 手柄链路是否通畅**，最快路径是直接在真机装 Monado_CV10 官方 APK + `hello_xr` 对照测试（见 `docs/Monado-CV10-仓库分析.md`）。
+
 ---
 
 ## 5. 验收清单

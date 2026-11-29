@@ -1,6 +1,17 @@
-# Release Notes · v1.0.0-sm8150
+# Release Notes · v1.1.0-sm8150
 
 构建日期：2026-11-29　目标：一加 7T / SM8150 / Android 11 + 华为 VR Glass（CV10）
+
+## v1.1.0 变更：6DoF Kit 手柄数据链接入 OpenXR Java 层
+
+回答「6DoF 手柄数据能被 OpenXR 识别吗」——补齐了数据链 Java 层，但**完整识别仍差 native runtime**：
+
+- **新增 5 个 Monado 手柄类**编进 APK：`Cv10KitTrackingService`（提供 `readHand()` / `readPose()`）、`Cv10KitHands`（光学双手追踪 + 5 个 JNI native 方法）、`Cv10KitHandParameters`、`Cv10KitCamera`（外置 Y8）、`Cv10KitHid`（interface 2 读写）。JNI 桥 `libcv10-kit-slam.so` 已导出匹配的 5 个 `Cv10KitHands_native*` 符号。
+- **Manifest** 补 `CAMERA` / `FOREGROUND_SERVICE_CAMERA` 权限与 `Cv10KitTrackingService` 前台服务声明。
+- **自检** 新增 `SlamSelfTest.checkHands()`，硬件诊断里报告 JNI 桥加载、SDK 文件状态、OpenXR 取数入口是否编进包。
+- **边界（如实）**：这使 Monado native runtime 通过 JNI 拉 `readHand()` 的**数据入口就绪**；但本项目**不含 native OpenXR runtime**（`cv10_device.c`/`cv10_controller.c` 那一层），因此 OpenXR 应用 presently 仍**无法在本包上枚举到 controller**。要真正识别需：① 真机导入手部 SDK 文件（hand-config.bin + 模型）；② 补齐并编译 Monado native runtime；③ 真机 Y8 + Kit IMU 产出有效位姿。
+
+> 一句话：手柄数据链路的 Java 半程已通并进包，OpenXR 识别的 native 半程未做。
 
 ## 本次打包内容
 

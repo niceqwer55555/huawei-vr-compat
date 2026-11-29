@@ -24,6 +24,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- CV10 6DoF Kit 的外置 Y8 双目相机：OpenXR 手柄/头部 6DoF 定位的输入源 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -92,6 +95,16 @@
             android:name=".cast.MirrorService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!--
+          CV10 6DoF Kit 定位服务（Monado GPL-3.0）：打开外置 Y8 双目相机喂 SLAM，
+          产出头部与双手 6DoF 位姿。Monado 的 native OpenXR runtime 通过 JNI 反查
+          readPose()/readHand() 取数；本独立应用先把它作为自检与数据源入口。
+        -->
+        <service
+            android:name="org.freedesktop.monado.openxr_runtime.Cv10KitTrackingService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
 
         <!--
           手柄全局接管：系统级按键过滤。HUAWEI GLASS HID 的按键只发给手机默认屏
