@@ -49,7 +49,13 @@ final class ControllerLink {
     private static final String PREFS = "controller";
     private static final String KEY_MAC = "controller_mac";
 
-    private static final String NAME_PREFIX = "HUAWEI CF20";
+    /**
+     * 手柄名称前缀：对齐上游 Monado_CV10 的 Cv10ControllerActivity，除 HUAWEI CF20
+     * 外还认 Huawei Controller 与 Testmotion，避免固件/地区版本改名后识别不到。
+     */
+    private static final String[] NAME_PREFIXES = {
+            "HUAWEI CF20", "Huawei Controller", "Testmotion"
+    };
     private static final int FRAME_SIZE = 20;
 
     /* 报文 byte0 低 6 位的按键（高两位 0xC0 是帧标记，判断前要掩掉）。 */
@@ -62,9 +68,13 @@ final class ControllerLink {
 
     private static final long SCAN_WINDOW_MS = 12_000L;
     private static final long RECONNECT_MS = 3_000L;
-    /** 每 100 包/秒都重绘整张 HUD 会拖死渲染，指针按位移与时间双重节流。 */
-    private static final float POINTER_STEP_PX = 6f;
-    private static final long POINTER_MIN_INTERVAL_MS = 60L;
+    /**
+     * 每 100 包/秒都重绘整张 HUD 会拖死渲染（桌面位图 2880x1620 每次重建 + GL 上传 +
+     * mipmap），指针按位移与时间双重节流。r21：从 60ms/6px 放宽到 120ms/10px，
+     * 实测手抖级别的微动不再触发全图重建，桌面明显更跟手。
+     */
+    private static final float POINTER_STEP_PX = 10f;
+    private static final long POINTER_MIN_INTERVAL_MS = 120L;
 
     private static ControllerLink instance;
 
@@ -175,6 +185,13 @@ final class ControllerLink {
         if (!running || scanning || gatt != null) {
             return;
         }
+        // 借鉴上游 Cv10ControllerActivity.requestScan：无权限直接不发起扫描，
+        // 否则系统回调 onScanFailed，手柄永远「识别不到」。权限由 ShellActivity 申请。
+        if (!hasLocationPermission()) {
+            ShellState.controllerNote = "手柄待授权：请点「手柄权限」按钮";
+            ShellState.event("缺少蓝牙扫描权限，未发起扫描。请在 HVR 桌面点「手柄权限」授权。");
+            return;
+        }
         try {
             scanner = adapter.getBluetoothLeScanner();
             if (scanner == null) {
@@ -246,7 +263,16 @@ final class ControllerLink {
         @Override
         public void onScanFailed(int errorCode) {
             scanning = false;
-            ShellState.event("蓝牙扫描失败，错误码 " + errorCode);
+            // 定位权限未授予时 BLE 扫描必失败（Android 6+ 硬性要求），这曾是
+            // 「手柄一直识别不到」的根因。给出可执行的提示，而不是一个错误码。
+            if (!hasLocationPermission()) {
+                ShellState.controllerNote = "手柄扫描失败：缺少定位权限，请在App里授权";
+                ShellState.event("蓝牙扫描失败：缺少定位/附近设备权限（errorCode="
+                        + errorCode + "）。请在 HVR 桌面点「手柄权限」按钮授权后重试。");
+            } else {
+                ShellState.controllerNote = "手柄扫描失败（" + errorCode + "）";
+                ShellState.event("蓝牙扫描失败，错误码 " + errorCode);
+            }
         }
     };
 
@@ -263,17 +289,35 @@ final class ControllerLink {
         connect(device);
     }
 
-    /** 名称前缀或广播里的厂商服务 UUID，任一命中即认。 */
+    /**
+     * 名称前缀或广播里的厂商服务 UUID，任一命中即认。
+     * 借鉴上游 Cv10ControllerActivity：先取 ScanRecord 里的设备名（很多 CF20 只在
+     * 广播包里带名字，getName() 返回 null），再回退到 device.getName()。
+     */
     private static boolean looksLikeController(BluetoothDevice device, ScanResult result) {
-        String name = safeName(device);
-        if (name != null && name.startsWith(NAME_PREFIX)) {
-            return true;
+        String name = null;
+        android.bluetooth.le.ScanRecord record = result == null ? null : result.getScanRecord();
+        if (record != null) {
+            name = record.getDeviceName();
         }
+        if (name == null) {
+            name = safeName(device);
+        }
+        if (name != null) {
+            for (String prefix : NAME_PREFIXES) {
+                if (name.startsWith(prefix)) {
+                    return true;
+                }
+            }
+        }
+        // 广播里的服务 UUID 精确匹配（对齐上游用 ParcelUuid.contains 的判定）。
         try {
-            if (result.getScanRecord() != null
-                    && result.getScanRecord().getServiceUuids() != null) {
-                String uuids = result.getScanRecord().getServiceUuids().toString().toLowerCase();
-                return uuids.contains(VENDOR_SERVICE.toString().toLowerCase());
+            if (record != null && record.getServiceUuids() != null) {
+                for (android.os.ParcelUuid uuid : record.getServiceUuids()) {
+                    if (VENDOR_SERVICE.equals(uuid.getUuid())) {
+                        return true;
+                    }
+                }
             }
         } catch (Throwable ignored) {
             // 扫描记录可能为 null
@@ -286,6 +330,26 @@ final class ControllerLink {
             return device.getName();
         } catch (Throwable error) {
             return null;
+        }
+    }
+
+    /**
+     * 是否有 BLE 扫描所需的权限。借鉴上游按 SDK 分层：
+     * Android 12 (API 31)+ 要 BLUETOOTH_SCAN/CONNECT，以下要 ACCESS_FINE_LOCATION。
+     * onScanFailed 用它区分「权限问题」与「真天线/适配器问题」。
+     */
+    private boolean hasLocationPermission() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                return android.content.pm.PackageManager.PERMISSION_GRANTED
+                        == context.checkSelfPermission(
+                        android.Manifest.permission.BLUETOOTH_SCAN);
+            }
+            return android.content.pm.PackageManager.PERMISSION_GRANTED
+                    == context.checkSelfPermission(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION);
+        } catch (Throwable error) {
+            return false;
         }
     }
 

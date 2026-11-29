@@ -30,9 +30,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!--
+      蓝牙权限对齐上游 Monado_CV10（RayforLoy/Monado_CV10）的做法：
+      Android 11 及以下走旧的 BLUETOOTH/ADMIN + ACCESS_FINE_LOCATION（BLE 扫描在
+      旧系统上要求定位权限，这是「手柄识别不到」的根因之一）；Android 12+ 改用
+      BLUETOOTH_SCAN (neverForLocation，不为拿定位) + BLUETOOTH_CONNECT。
+      缺少这些声明 + 运行时申请，BLE 扫描会静默失败，永远发现不了 CF20。
+    -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />

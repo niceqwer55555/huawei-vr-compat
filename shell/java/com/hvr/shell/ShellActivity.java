@@ -61,7 +61,12 @@ public final class ShellActivity extends Activity {
 
     static final String EXTRA_TRIGGER = "trigger";
 
-    private static final long CONTENT_REFRESH_MS = 1200L;
+    /**
+     * 状态栏文字刷新频率。桌面位图本身是静态的（只有时钟在图里），没必要 1.2 秒
+     * 重建一次 2880x1620 位图 + GL 上传 + mipmap——那是「桌面很卡」的一大来源。
+     * r21 放宽到 3 秒；指针/按键触发的重绘走各自的事件路径，不受此值影响。
+     */
+    private static final long CONTENT_REFRESH_MS = 3000L;
     private static final long FILE_REFRESH_MS = 5000L;
 
     private static volatile boolean foreground;
@@ -133,6 +138,10 @@ public final class ShellActivity extends Activity {
 
         DesktopPresenter.get().ensureLoaded(this);
         buildUi();
+        // 借鉴上游 Monado_CV10：BLE 手柄需要运行时权限才能扫描。Android 12+ 申请
+        // BLUETOOTH_SCAN/CONNECT，旧系统申请 ACCESS_FINE_LOCATION。没有它，CF20
+        // 永远「识别不到」——这是本项目此前缺失的一环。
+        requestControllerPermissions();
         ShellService.ensureRunning(this);
 
         // adb 远程诊断入口：am start --ez kitprobe true
@@ -146,6 +155,66 @@ public final class ShellActivity extends Activity {
                     Log.i("HvrProbe", CapabilityProbe.run(ShellActivity.this));
                 }
             }, 800);
+        }
+    }
+
+    /** 手柄扫描权限请求码（借鉴上游 Cv10ControllerActivity.SCAN_PERMISSION）。 */
+    private static final int REQ_CONTROLLER_SCAN = 3101;
+
+    /**
+     * 借鉴上游 Monado_CV10 的 Cv10ControllerActivity.requestScan：
+     * Android 12+ 要 BLUETOOTH_SCAN + BLUETOOTH_CONNECT；以下要 ACCESS_FINE_LOCATION。
+     * 未授权时 ControllerLink.startScan() 会直接跳过，手柄就不会被识别。
+     */
+    private void requestControllerPermissions() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                String[] perms = {
+                        android.Manifest.permission.BLUETOOTH_SCAN,
+                        android.Manifest.permission.BLUETOOTH_CONNECT
+                };
+                if (checkSelfPermission(perms[0]) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(perms[1]) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(perms, REQ_CONTROLLER_SCAN);
+                    return;
+                }
+            } else if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(
+                        new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION},
+                        REQ_CONTROLLER_SCAN);
+                return;
+            }
+            ShellState.controllerNote = "蓝牙权限已就绪，等待扫描手柄";
+        } catch (Throwable error) {
+            ShellState.event("请求手柄权限失败", error);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != REQ_CONTROLLER_SCAN) {
+            return;
+        }
+        boolean granted = results != null && results.length != 0;
+        if (granted) {
+            for (int result : results) {
+                granted &= result == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            }
+        }
+        if (granted) {
+            ShellState.controllerNote = "手柄权限已授予";
+            ShellState.event("手柄蓝牙权限已授予，正在扫描 CF20");
+            // 服务可能已在授权前启动过扫描并被跳过；这里主动重启一次链路。
+            try {
+                ControllerLink.start(this);
+            } catch (Throwable error) {
+                ShellState.event("重启手柄链路失败", error);
+            }
+        } else {
+            ShellState.controllerNote = "手柄权限被拒：无法识别手柄";
+            ShellState.event("未授予蓝牙/定位权限，手柄无法识别。请在设置里允许后再试。");
         }
     }
 
@@ -338,6 +407,13 @@ public final class ShellActivity extends Activity {
                 } catch (Throwable error) {
                     ShellState.event("打开无障碍设置失败", error);
                 }
+            }
+        }), weight());
+        row3.addView(button("手柄权限", new Runnable() {
+            @Override
+            public void run() {
+                requestControllerPermissions();
+                ShellState.event("若系统弹窗被拒，请到 设置→应用→HVR→权限 里允许蓝牙/附近设备");
             }
         }), weight());
         root.addView(row3, new LinearLayout.LayoutParams(

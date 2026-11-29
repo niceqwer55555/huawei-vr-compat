@@ -38,6 +38,13 @@ public final class StereoRenderer implements GLSurfaceView.Renderer {
 
     private static final String TAG = "StereoRenderer";
 
+    /**
+     * 像素探针会同步调用 glReadPixels，强制 GPU 管线 flush 并等待 CPU 读回，
+     * 在 3200x1600 的 FBO 上每次读回都是数十毫秒的卡顿（每 120 帧≈2 秒一次）。
+     * 它只是无头诊断用的日志，不是功能，默认关闭；真机排查黑屏时改为 true 即可。
+     */
+    private static final boolean PIXEL_PROBE = false;
+
     private static final String VERTEX_QUAD =
             "attribute vec2 aPosition;\n"
                     + "attribute vec2 aUv;\n"
@@ -293,12 +300,15 @@ public final class StereoRenderer implements GLSurfaceView.Renderer {
         } else {
             drawStereoDirect();
         }
-        logPixelProbe();
+        if (PIXEL_PROBE) {
+            logPixelProbe();
+        }
     }
 
     /**
      * 像素探针：每 120 帧回读一次「FBO 左眼中心」与「最终输出中心」的颜色，
      * 用于无头诊断黑屏在哪一级（场景没画出来 / 畸变 pass 丢了）。
+     * 注意 glReadPixels 会同步等待 GPU，开销很大，默认由 PIXEL_PROBE 关闭。
      */
     private void logPixelProbe() {
         frameCount++;

@@ -1,6 +1,27 @@
-# Release Notes · v1.2.0-sm8150
+# Release Notes · v1.3.0-sm8150
 
 构建日期：2026-11-29　目标：一加 7T / SM8150 / Android 11 + 华为 VR Glass（CV10）
+
+## v1.3.0 变更：修复「VR 桌面很卡」+「手柄识别不到」（借鉴上游 Monado_CV10）
+
+按用户真机反馈修两个问题，做法借鉴上游 [RayforLoy/Monado_CV10](https://github.com/RayforLoy/Monado_CV10) 的成熟实现。
+
+**手柄识别不到 —— 根因是运行时权限缺失（确定性 bug）**
+- 原实现：Manifest 声明了 `ACCESS_FINE_LOCATION`，但**全项目没有一处运行时权限申请**。Android 6+ 的 BLE 扫描必须运行时授权，否则 `startScan()` 静默失败 → 永远发现不了 CF20。
+- 修复（对齐上游 `Cv10ControllerActivity.requestScan`）：
+  - Manifest 按 SDK 分层：≤30 用 `BLUETOOTH`/`ADMIN`/`ACCESS_FINE_LOCATION`（加 `maxSdkVersion=30`），≥31 用 `BLUETOOTH_SCAN`(neverForLocation)/`BLUETOOTH_CONNECT`。
+  - `ShellActivity.onCreate` 运行时申请对应权限，`onRequestPermissionsResult` 回调里授权后重启手柄链路；桌面加「手柄权限」按钮供补授权。
+  - `ControllerLink.startScan()` 无权限直接跳过并给出明确提示；`onScanFailed` 区分「权限问题」与「适配器问题」。
+  - 名称识别扩展为 `HUAWEI CF20`/`Huawei Controller`/`Testmotion`（对齐上游），并优先取 `ScanRecord.getDeviceName()`——很多 CF20 只在广播包里带名字，`getName()` 返回 null。
+- 边界：无权限时会明确提示，不再静默；真机仍需按提示授权后才能验证 CF20 上报。
+
+**VR 桌面很卡 —— 多重性能热点**
+- `StereoRenderer` 每 120 帧一次 `glReadPixels` 同步读回（每次强制 GPU 管线等待、数十毫秒卡顿）：改为默认关闭（`PIXEL_PROBE=false`），诊断时才开。
+- 指针节流 60ms/6px → 120ms/10px：手柄触控板 100Hz 的微小抖动不再每次都触发整张桌面位图重建。
+- 状态栏刷新 1200ms → 3000ms：静态桌面不必每 1.2 秒重建位图。
+- 面板超采样 2x → 1.5x（2880×1620 → 2160×1215，面积降 44%）：GL 上传 + mipmap 开销显著下降，屏上仍锐利。
+
+**注意**：本次只改 `com.hvr.shell`（VR 框架本体），不动 v1.2.0 集成的 Monado CV10 OpenXR runtime。上述均为代码/编译层修复，真机效果待用户按提示验收。
 
 ## v1.2.0 变更：集成官方 OpenXR runtime —— 让 OpenXR 真正识别 controller
 

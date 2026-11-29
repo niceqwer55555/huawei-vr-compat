@@ -52,8 +52,12 @@ final class HomeContent {
         return bitmap;
     }
 
-    /** 面板超采样倍率。 */
-    private static final float SS = 2f;
+    /**
+     * 面板超采样倍率。r21：2 → 1.5。2x 时纹理 2880x1620，每次指针移动/状态刷新
+     * 都要重建位图 + texImage2D + 生成 mipmap，实测会拖慢桌面；1.5x（2160x1215）
+     * 面积降约 44%，在 1400px 的屏上仍然锐利，桌面明显更跟手。
+     */
+    private static final float SS = 1.5f;
 
     /** 校准模式横幅：面板顶部通栏，蓝底白字，一眼看清操作方式。 */
     private static void drawBanner(Canvas canvas, String text) {
