@@ -1,0 +1,21 @@
+diff --git src/xrt/drivers/android/android_prober.c src/xrt/drivers/android/android_prober.c
+index 0845670..d90427f 100644
+--- src/xrt/drivers/android/android_prober.c
++++ src/xrt/drivers/android/android_prober.c
+@@ -76,7 +76,15 @@ android_prober_autoprobe(struct xrt_auto_prober *xap,
+ 	int count = 1;
+     struct xrt_device *pad = cv10_gamepad_create(out_xdevs[0]);
+     if (pad) out_xdevs[count++] = pad;
+-    if (out_xdevs[0]->supported.position_tracking && cv10_kit_mode("handsRequested")) {
++    // 6DoF kit controllers obtain their pose from readHand() in their own worker
++    // thread (see get_hand_pose_locked: every "!d->kit" branch is skipped for kit
++    // controllers), so they do NOT depend on the HMD's position_tracking flag.
++    // Depending on it here created a startup race: if the Java Cv10KitTrackingService
++    // starts AFTER cv10_device_create() sampled trackingRequested(), the HMD stays
++    // at position_tracking=false and the 6DoF hands were never created even though
++    // handsRequested() was true. Java handsRequested() already implies
++    // trackingRequested(), so gate only on handsRequested().
++    if (cv10_kit_mode("handsRequested")) {
+ 		struct xrt_tracking_origin *origin = out_xdevs[0]->tracking_origin;
+ 		struct xrt_device *left = cv10_kit_controller_create(origin, false);
+ 		struct xrt_device *right = cv10_kit_controller_create(origin, true);

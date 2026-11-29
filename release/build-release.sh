@@ -131,13 +131,21 @@ fi
 cp -f "$OUT/compat-sbs-panel-fix-$VERSION.dex" "$STAGE/apk/compat-sbs-panel-fix.dex"
 
 # ===== 主 VR 入口：Monado CV10 OpenXR runtime + Khronos Broker =====
-# 优先用本仓库源码编译版（rc.9，正式包名 org.cv10.monado.out_of_process）；
-# 没有则用 fetch-openxr-runtime.sh 下载的上游 rc.8 preview 版回退。
+# 优先级：① 6DoF 识别修复版（本仓库 patch 后源码编译）② 普通源码编译版 rc.9
+#        ③ fetch-openxr-runtime.sh 下载的上游 rc.8 preview 回退。
+# 6DoF 修复版去掉了 android_prober 里 6DoF 手柄创建对头显 position_tracking 的
+# 错误依赖（消除启动竞态），见 monado-cv10-srcbuild/6DOF-STATUS.md。
+SIXDOF_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-6dof-fix-arm64-v8a.apk"
 BUILT_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-src-built-arm64-v8a.apk"
 PREBUILT_RT="$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk"
 BROKER="$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
 
-if [ -f "$BUILT_RT" ]; then
+if [ -f "$SIXDOF_RT" ]; then
+    cp -f "$SIXDOF_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
+    sha256sum "$SIXDOF_RT" | sed "s|.*/|Monado-CV10-arm64-v8a.apk  |" \
+        > "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS"
+    echo "  主 VR 入口 = 6DoF 识别修复版 Monado CV10 (rc.9 + 6dof patch)"
+elif [ -f "$BUILT_RT" ]; then
     cp -f "$BUILT_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
     cp -f "$ROOT/monado-cv10-srcbuild/SHA256SUMS" "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS" 2>/dev/null || true
     echo "  主 VR 入口 = 源码编译版 Monado CV10 (rc.9)"

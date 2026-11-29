@@ -38,9 +38,12 @@ jobs:
           # 接受许可（runner 通常已接受，此步幂等）
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
           # 只安装真正需要的组件，绕开已废弃的 'tools' 包
-          "$SDKMGR" "platforms;android-30" "build-tools;34.0.0" "ndk;26.3.11579264"
+          # platforms;android-35 + cmake;3.22.1 是 Monado CV10 源码编译所需
+          "$SDKMGR" "platforms;android-30" "platforms;android-35" "build-tools;34.0.0" \
+                    "ndk;26.3.11579264" "cmake;3.22.1"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-30/android.jar" >> "$GITHUB_ENV"
+          echo "CMAKE=$ANDROID_HOME/cmake/3.22.1" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
           echo "D8_JAR=$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar" >> "$GITHUB_ENV"
           echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
@@ -61,17 +64,26 @@ jobs:
           test -d "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" || { echo "::error::缺少 NDK"; exit 1; }
 
       # Monado CV10 是本方案唯一 VR 入口（com.hvr.shell 已删除）。
-      # 优先用仓库内 monado-cv10-srcbuild/ 的源码编译版；缺则从上游下载 rc.8 回退。
-      - name: Ensure Monado CV10 runtime + Broker
+      # 真正从源码编译：clone 上游固定 commit → apply 6DoF 识别修复 patch →
+      # gradle 编译 → 签名。989M 源码不入库，CI 里浅克隆固定 commit。
+      - name: Build Monado CV10 runtime from source
         shell: bash
         run: |
-          if [ -f monado-cv10-srcbuild/Monado-CV10-src-built-arm64-v8a.apk ]; then
-            echo "使用源码编译版 Monado CV10 (rc.9)"
-          else
-            echo "源码编译版缺失，从上游获取 rc.8 回退"
-            chmod +x release/fetch-openxr-runtime.sh
-            sh release/fetch-openxr-runtime.sh || { echo "::error::无法获取任何 Monado runtime"; exit 1; }
-          fi
+          chmod +x monado-cv10-srcbuild/build-from-source.sh
+          ANDROID_HOME="$ANDROID_HOME" NDK="$NDK" BUILD_TOOLS="$BUILD_TOOLS" \
+          JAVA_HOME="$JAVA_HOME" \
+          OUT_APK="$PWD/monado-cv10-srcbuild/Monado-CV10-6dof-fix-arm64-v8a.apk" \
+            bash monado-cv10-srcbuild/build-from-source.sh \
+            || { echo "::error::Monado CV10 源码编译失败"; exit 1; }
+          chmod +x release/build-release.sh
+
+      # Khronos Broker 用官方已签名包（无需编译，非本方案自研组件）
+      - name: Fetch Khronos Runtime Broker
+        shell: bash
+        run: |
+          chmod +x release/fetch-openxr-runtime.sh
+          # fetch 脚本会同时尝试下载 runtime；这里只需 Broker，runtime 已由上面源码编译产出
+          sh release/fetch-openxr-runtime.sh || echo "::warning::Broker 下载失败，Release 将不含 Broker"
 
       # 单一入口：与本地沙箱完全一致的编译 + 组装 + 签名 + 打包
       - name: Build full release package
