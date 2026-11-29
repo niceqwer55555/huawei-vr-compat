@@ -40,6 +40,7 @@ import com.hvr.shell.pose.WalleHidPoseSource;
 import com.hvr.shell.render.HomeScene;
 import com.hvr.shell.render.LensProfile;
 import com.hvr.shell.render.StereoRenderer;
+import org.freedesktop.monado.openxr_runtime.SlamSelfTest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -296,6 +297,12 @@ public final class ShellActivity extends Activity {
             @Override
             public void run() {
                 showProbeDialog();
+            }
+        }), weight());
+        row2.addView(button("SLAM自检", new Runnable() {
+            @Override
+            public void run() {
+                showSlamSelfTest();
             }
         }), weight());
         row2.addView(button("进入VR模式", new Runnable() {
@@ -584,7 +591,9 @@ public final class ShellActivity extends Activity {
      * 方便用 {@code adb logcat -s HvrProbe} 直接取。
      */
     private void showProbeDialog() {
-        final String report = CapabilityProbe.run(this);
+        final String report = CapabilityProbe.run(this)
+                + "\n===== 6DoF SLAM 内置库 =====\n"
+                + SlamSelfTest.checkLibrary(this);
 
         TextView body = new TextView(this);
         body.setText(report);
@@ -625,6 +634,45 @@ public final class ShellActivity extends Activity {
                     }
                 })
                 .show();
+    }
+
+    /** 6DoF SLAM 引擎自检：验证内置库能否加载、SLAM 能否初始化并接受数据。 */
+    private void showSlamSelfTest() {
+        ShellState.event("正在自检 6DoF SLAM（加载内置库…）");
+        // 动态自检可能耗时（dlopen 12MB 库 + 引擎初始化），放到子线程避免卡 UI。
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String result = SlamSelfTest.runEngine(ShellActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        TextView body = new TextView(ShellActivity.this);
+                        body.setText(result);
+                        body.setTextSize(11.5f);
+                        body.setTextColor(Color.WHITE);
+                        body.setTypeface(Typeface.MONOSPACE);
+                        body.setTextIsSelectable(true);
+                        int padding = dp(12);
+                        body.setPadding(padding, padding, padding, padding);
+                        ScrollView scroll = new ScrollView(ShellActivity.this);
+                        scroll.addView(body);
+                        new AlertDialog.Builder(ShellActivity.this)
+                                .setTitle("6DoF SLAM 自检")
+                                .setView(scroll)
+                                .setPositiveButton("知道了", null)
+                                .setNeutralButton("打印到日志", new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        Log.i("HvrProbe", result);
+                                        ShellState.event("SLAM 自检结果已写入日志");
+                                    }
+                                })
+                                .show();
+                    }
+                });
+            }
+        }, "slam-self-test").start();
     }
 
     // ---------------------------------------------------------------- 应用管理

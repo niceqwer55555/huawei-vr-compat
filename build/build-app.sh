@@ -64,6 +64,23 @@ echo "==> 注入 classes.dex"
 cp "$STAGE/base.apk" "$STAGE/with-dex.apk"
 (cd "$STAGE/dex" && zip -q "$STAGE/with-dex.apk" classes.dex)
 
+echo "==> 注入内置 ARM64 native 库（SLAM 主库 + JNI 桥，免手动导入）"
+NATIVE_DIR="$ROOT/native/arm64-v8a"
+SO_COUNT=0
+mkdir -p "$STAGE/lib/arm64-v8a"
+if [ -d "$NATIVE_DIR" ]; then
+    for so in "$NATIVE_DIR"/*.so; do
+        [ -e "$so" ] || continue
+        cp "$so" "$STAGE/lib/arm64-v8a/"
+        SO_COUNT=$((SO_COUNT + 1))
+    done
+fi
+if [ "$SO_COUNT" -gt 0 ]; then
+    # -r 递归目录、-0 = store（不压缩），native so 必须页对齐加载；zipalign -p 4 会做 4K 页对齐。
+    (cd "$STAGE" && zip -q -r -0 "$STAGE/with-dex.apk" lib)
+fi
+echo "    内置 so 数: $SO_COUNT"
+
 echo "==> zipalign"
 "$ZIPALIGN" -f -p 4 "$STAGE/with-dex.apk" "$STAGE/aligned.apk"
 

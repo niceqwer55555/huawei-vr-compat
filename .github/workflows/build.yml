@@ -21,10 +21,11 @@ jobs:
 
       - name: Set up Android SDK (platform 30 + build-tools)
         uses: android-actions/setup-android@v3
-      - name: Install SDK components
+      - name: Install SDK components (含 NDK 用于 SLAM JNI 桥)
         run: |
-          sdkmanager "platforms;android-30" "build-tools;34.0.0"
+          sdkmanager "platforms;android-30" "build-tools;34.0.0" "ndk;26.3.11579264"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
 
       - name: Locate tool paths
         run: |
@@ -39,7 +40,12 @@ jobs:
           echo "BUILD_TOOLS=$BUILD_TOOLS" >> $GITHUB_ENV
           echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
 
-      - name: Build shell app APK (javac + d8 + sign)
+      - name: Build SLAM JNI bridge (NDK, arm64-v8a)
+        run: |
+          chmod +x build/build-slam-bridge.sh
+          NDK="$NDK" ANDROID_API=26 sh build/build-slam-bridge.sh
+
+      - name: Build shell app APK (javac + d8 + native libs + sign)
         run: |
           chmod +x build/build-app.sh
           REVISION="${GITHUB_REF_NAME}-${GITHUB_SHA::7}" \
