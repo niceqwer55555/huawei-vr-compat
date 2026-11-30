@@ -7,7 +7,8 @@
 #
 # kit 资产来自 native/cv10-kit-sdk/（9 个原厂文件，从官方 rc.9 full 版提取，
 # hand-config.bin SHA256=75de7b93... 已与源码硬编码校验值逐字节核对）。
-# 若为 KIT_ASSETS=none 则跳过注入，编译不含 kit 的通用版。
+# KIT_ASSETS 指向「包含 cv10-kit-sdk/ 子目录」的父目录（默认 $ROOT/native），
+# 与 build.gradle 的 -Pcv10KitSdkAssets 约定一致。设为 none 则编译通用版。
 #
 # 依赖环境变量（CI 会提供，本地可覆盖）：
 #   ANDROID_HOME    Android SDK 根目录
@@ -30,7 +31,7 @@ ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 NDK="${NDK:-$ANDROID_HOME/ndk/26.3.11579264}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_HOME/build-tools/34.0.0}"
 KEYSTORE="${KEYSTORE:-$ROOT/signing/hvr-compat-debug.jks}"
-KIT_ASSETS="${KIT_ASSETS:-$ROOT/native/cv10-kit-sdk}"
+KIT_ASSETS="${KIT_ASSETS:-$ROOT/native}"
 OUT_APK="${OUT_APK:-$SCRIPT_DIR/Monado-CV10-src-built-arm64-v8a.apk}"
 KEYALIAS="${KEYALIAS:-hvrcompat}"
 KEYPASS="${KEYPASS:-android}"
