@@ -39,13 +39,14 @@ jobs:
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
           # 只安装真正需要的组件，绕开已废弃的 'tools' 包
           # platforms;android-35 + cmake;3.22.1 是 Monado CV10 源码编译所需
-          "$SDKMGR" "platforms;android-30" "platforms;android-35" "build-tools;34.0.0" \
+          "$SDKMGR" "platforms;android-30" "platforms;android-35" "build-tools;34.0.0" "build-tools;36.0.0" \
                     "ndk;26.3.11579264" "cmake;3.22.1"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-30/android.jar" >> "$GITHUB_ENV"
           echo "CMAKE=$ANDROID_HOME/cmake/3.22.1" >> "$GITHUB_ENV"
-          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
-          echo "D8_JAR=$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar" >> "$GITHUB_ENV"
+          # 用 36.0.0：其 zipalign 支持 16K 页对齐 -P 16（34.0.0 不支持，会报 unknown flag -P）
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo "D8_JAR=$ANDROID_HOME/build-tools/36.0.0/lib/d8.jar" >> "$GITHUB_ENV"
           echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
           # Monado CMake 的 SPIR-V.cmake 需要 glslangValidator（本地编译已验证 15.1.0 可用）
           sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
