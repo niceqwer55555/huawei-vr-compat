@@ -142,7 +142,8 @@ BROKER="$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
 
 if [ -f "$SIXDOF_RT" ]; then
     cp -f "$SIXDOF_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
-    sha256sum "$SIXDOF_RT" | sed "s|.*/|Monado-CV10-arm64-v8a.apk  |" \
+    # 只取 sha256sum 第一列（哈希），拼上包内目标文件名；勿用 sed s|.*/|（贪婪匹配会吃掉哈希）
+    sha256sum "$SIXDOF_RT" | awk '{print $1"  Monado-CV10-arm64-v8a.apk"}' \
         > "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS"
     echo "  主 VR 入口 = 6DoF 识别修复版 Monado CV10 (rc.9 + 6dof patch)"
 elif [ -f "$BUILT_RT" ]; then
@@ -160,8 +161,11 @@ fi
 
 if [ -f "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk" ] \
    && [ -f "$STAGE/openxr-runtime/Khronos-OpenXR-Runtime-Broker-1.0.0.apk" ]; then
-    grep -E 'Broker-1.0.0.apk|arm64-v8a.apk' "$REL/assets/SHA256SUMS" \
+    # Broker 哈希（上游固定包）+ runtime 哈希（本次实际入包的 APK，见上一步）
+    grep -E 'Broker-1.0.0.apk' "$REL/assets/SHA256SUMS" \
         > "$STAGE/openxr-runtime/SHA256SUMS" 2>/dev/null || true
+    cat "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS" \
+        >> "$STAGE/openxr-runtime/SHA256SUMS" 2>/dev/null || true
     cat > "$STAGE/openxr-runtime/来源.txt" <<'EOF'
 Monado CV10 OpenXR runtime —— 本方案的唯一 VR 入口
 （原 com.hvr.shell 自定义 app 是失败实验品，已删除，由本 runtime 替代）
