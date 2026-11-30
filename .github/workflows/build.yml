@@ -103,8 +103,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp -v release/dist/*.apk release/dist/*.dex release/dist/*.tar.gz release/dist/*.zip dist/ 2>/dev/null || true
-          cp -v release/dist/openxr-runtime/*.apk dist/ 2>/dev/null || true
+          # APK 实际位于 release/dist/<版本目录>/{apk,openxr-runtime}/ 子目录，
+          # 必须递归收集，否则 Release 里只剩 dex/tar.gz/zip（旧写法匹配不到）。
+          find release/dist -type f -name '*.apk' -exec cp -v {} dist/ \; 2>/dev/null || true
+          cp -v release/dist/*.dex release/dist/*.tar.gz release/dist/*.zip dist/ 2>/dev/null || true
+          # CV10 相关工具：源码编译脚本 / 6DoF 修复 patch / 状态文档，作为独立附件发布
+          cp -v monado-cv10-srcbuild/build-from-source.sh dist/cv10-build-from-source.sh 2>/dev/null || true
+          cp -v monado-cv10-srcbuild/6dof-recognition-fix.patch dist/cv10-6dof-recognition-fix.patch 2>/dev/null || true
+          cp -v monado-cv10-srcbuild/6DOF-STATUS.md dist/cv10-6DOF-STATUS.md 2>/dev/null || true
+          echo "===dist 产物清单==="
           ls -lh dist/
           test -n "$(ls -A dist/)" || { echo "::error::没有产出任何产物"; exit 1; }
 
@@ -123,6 +130,9 @@ jobs:
           files: |
             dist/*.apk
             dist/*.dex
+            dist/*.patch
+            dist/*.sh
+            dist/*.md
             dist/*.tar.gz
             dist/*.zip
           generate_release_notes: true
