@@ -76,9 +76,10 @@ jobs:
           chmod +x monado-cv10-srcbuild/build-from-source.sh
           ANDROID_HOME="$ANDROID_HOME" NDK="$NDK" BUILD_TOOLS="$BUILD_TOOLS" \
           JAVA_HOME="$JAVA_HOME" \
-          OUT_APK="$PWD/monado-cv10-srcbuild/Monado-CV10-6dof-fix-arm64-v8a.apk" \
+          KIT_ASSETS="$PWD/native/cv10-kit-sdk" \
+          OUT_APK="$PWD/monado-cv10-srcbuild/Monado-CV10-6dof-full-arm64-v8a.apk" \
             bash monado-cv10-srcbuild/build-from-source.sh \
-            || { echo "::error::Monado CV10 源码编译失败"; exit 1; }
+            || { echo "::error::Monado CV10 源码编译失败（含真6DoF kit资产）"; exit 1; }
           chmod +x release/build-release.sh
 
       # Khronos Broker 用官方已签名包（无需编译，非本方案自研组件）

@@ -131,16 +131,23 @@ fi
 cp -f "$OUT/compat-sbs-panel-fix-$VERSION.dex" "$STAGE/apk/compat-sbs-panel-fix.dex"
 
 # ===== 主 VR 入口：Monado CV10 OpenXR runtime + Khronos Broker =====
-# 优先级：① 6DoF 识别修复版（本仓库 patch 后源码编译）② 普通源码编译版 rc.9
-#        ③ fetch-openxr-runtime.sh 下载的上游 rc.8 preview 回退。
+# 优先级：① 真6DoF完整版（识别修复 + 9个原厂kit资产含hand-config.bin）
+#        ② 6DoF 识别修复版（仅 patch）③ 普通源码编译版 rc.9
+#        ④ fetch-openxr-runtime.sh 下载的上游 rc.8 preview 回退。
 # 6DoF 修复版去掉了 android_prober 里 6DoF 手柄创建对头显 position_tracking 的
 # 错误依赖（消除启动竞态），见 monado-cv10-srcbuild/6DOF-STATUS.md。
+FULL_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-6dof-full-arm64-v8a.apk"
 SIXDOF_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-6dof-fix-arm64-v8a.apk"
 BUILT_RT="$ROOT/monado-cv10-srcbuild/Monado-CV10-src-built-arm64-v8a.apk"
 PREBUILT_RT="$REL/assets/Monado-CV10-0.1.4-rc.8-arm64-v8a.apk"
 BROKER="$REL/assets/Khronos-OpenXR-Runtime-Broker-1.0.0.apk"
 
-if [ -f "$SIXDOF_RT" ]; then
+if [ -f "$FULL_RT" ]; then
+    cp -f "$FULL_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
+    sha256sum "$FULL_RT" | awk '{print $1"  Monado-CV10-arm64-v8a.apk"}' \
+        > "$STAGE/openxr-runtime/Monado-CV10-SHA256SUMS"
+    echo "  主 VR 入口 = 真6DoF完整版 Monado CV10 (识别修复 + 全套kit资产)"
+elif [ -f "$SIXDOF_RT" ]; then
     cp -f "$SIXDOF_RT" "$STAGE/openxr-runtime/Monado-CV10-arm64-v8a.apk"
     # 只取 sha256sum 第一列（哈希），拼上包内目标文件名；勿用 sed s|.*/|（贪婪匹配会吃掉哈希）
     sha256sum "$SIXDOF_RT" | awk '{print $1"  Monado-CV10-arm64-v8a.apk"}' \

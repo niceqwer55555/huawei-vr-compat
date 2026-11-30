@@ -2,7 +2,12 @@
 # 从源码编译 Monado CV10 OpenXR runtime（供 CI 与本地复用）
 #
 # 流程：clone 上游固定 commit → apply 本仓库维护的 6DoF 识别修复 patch
+#       → 注入全套原厂 kit 资产（含 hand-config.bin，打通真 6DoF）
 #       → gradle 编译 → zipalign + v2/v3 签名 → 输出 APK
+#
+# kit 资产来自 native/cv10-kit-sdk/（9 个原厂文件，从官方 rc.9 full 版提取，
+# hand-config.bin SHA256=75de7b93... 已与源码硬编码校验值逐字节核对）。
+# 若为 KIT_ASSETS=none 则跳过注入，编译不含 kit 的通用版。
 #
 # 依赖环境变量（CI 会提供，本地可覆盖）：
 #   ANDROID_HOME    Android SDK 根目录
@@ -25,6 +30,7 @@ ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 NDK="${NDK:-$ANDROID_HOME/ndk/26.3.11579264}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_HOME/build-tools/34.0.0}"
 KEYSTORE="${KEYSTORE:-$ROOT/signing/hvr-compat-debug.jks}"
+KIT_ASSETS="${KIT_ASSETS:-$ROOT/native/cv10-kit-sdk}"
 OUT_APK="${OUT_APK:-$SCRIPT_DIR/Monado-CV10-src-built-arm64-v8a.apk}"
 KEYALIAS="${KEYALIAS:-hvrcompat}"
 KEYPASS="${KEYPASS:-android}"
@@ -62,8 +68,18 @@ step "3/5 gradle 编译（arm64-v8a, outOfProcessRelease）"
 export ANDROID_HOME ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 chmod +x ./gradlew
+# 注入 kit 资产（9 个原厂文件，含 hand-config.bin）——打通真 6DoF 手部平移
+GRADLE_KIT_ARGS=""
+if [ "$KIT_ASSETS" != "none" ]; then
+    [ -f "$KIT_ASSETS/cv10-kit-sdk/hand-config.bin" ] \
+        || die "kit 资产不完整: 缺 $KIT_ASSETS/cv10-kit-sdk/hand-config.bin"
+    GRADLE_KIT_ARGS="-Pcv10KitSdkAssets=$KIT_ASSETS"
+    echo "  已注入 kit 资产（含 hand-config.bin）: $KIT_ASSETS"
+else
+    echo "  KIT_ASSETS=none，编译不含 kit 的通用版"
+fi
 ./gradlew --console=plain --no-daemon --max-workers=4 \
-    -Pcv10Abi=arm64-v8a \
+    -Pcv10Abi=arm64-v8a $GRADLE_KIT_ARGS \
     :src:xrt:targets:openxr_android:packageOutOfProcessRelease \
     || die "gradle 编译失败"
 
