@@ -47,6 +47,9 @@ jobs:
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
           echo "D8_JAR=$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar" >> "$GITHUB_ENV"
           echo "NDK=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          # Monado CMake 的 SPIR-V.cmake 需要 glslangValidator（本地编译已验证 15.1.0 可用）
+          sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
+          glslangValidator --version | head -1
 
       - name: Verify toolchain
         shell: bash
